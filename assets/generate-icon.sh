@@ -55,12 +55,17 @@ render "${SCRIPT_DIR}/splash.svg" "${ROOT_DIR}/apps/mobile/assets/splash.png" 10
 # Tauri：桌面、iOS 与 Android 图标由同一份 manifest 派生。
 render "${SCRIPT_DIR}/adaptive-icon.svg" "${SCRIPT_DIR}/adaptive-icon.png" 1024
 render "${SCRIPT_DIR}/logo.svg" "${ROOT_DIR}/apps/tauri/app-icon.png" 1024
+# macOS Dock 使用独立留白，避免图标视觉尺寸大于其他应用。
+render "${SCRIPT_DIR}/macos-icon.svg" "${TMP_DIR}/macos-icon.png" 1024
 magick -size 1024x1024 'xc:#8B9A7D' "${SCRIPT_DIR}/app-icon-background.png"
 
 if [[ "${1:-}" != "--skip-tauri" ]]; then
   TAURI_CLI="${ROOT_DIR}/apps/tauri/node_modules/.bin/tauri"
   if [[ -x "${TAURI_CLI}" ]]; then
+    MACOS_ICON_DIR="${TMP_DIR}/macos-icons"
     (cd "${ROOT_DIR}/apps/tauri" && "${TAURI_CLI}" icon ../../assets/tauri-icons.json)
+    (cd "${ROOT_DIR}/apps/tauri" && "${TAURI_CLI}" icon "${TMP_DIR}/macos-icon.png" --output "${MACOS_ICON_DIR}")
+    cp "${MACOS_ICON_DIR}/icon.icns" "${ROOT_DIR}/apps/tauri/src-tauri/icons/icon.icns"
   else
     printf '未安装 Tauri CLI，已跳过桌面端图标生成。\n' >&2
   fi
