@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { observer, useService, bindServices } from '@rabjs/react';
-import { X, Download, Eye, FileText } from 'lucide-react';
+import { Download, FileText, LoaderCircle, X } from 'lucide-react';
 import { HomeService } from '../../pages/home/home.service';
 import { ApiService } from '../../services/api.service';
+import { ToastService } from '../toast/toast.service';
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024).toFixed(1)} MB`;
+  return `${(bytes / 1024).toFixed(1)} GB`;
 }
 
 const isImageType = (contentType?: string) => {
@@ -19,50 +20,63 @@ const isImageType = (contentType?: string) => {
 const PreviewModal = observer(() => {
   const homeService = useService(HomeService);
   const apiService = useService(ApiService);
+  const toastService = useService(ToastService);
   const transfer = homeService.previewTransfer;
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
 
-  // Get effective content type - prefer item mimeType over session contentType
   const firstItem = transfer?.items?.[0];
   const effectiveContentType = firstItem?.mimeType || transfer?.contentType;
+  const isText = firstItem?.type === 'text';
+  const isImage = isImageType(effectiveContentType);
 
-  // Load image preview for image types
   useEffect(() => {
-    if (!transfer || !isImageType(effectiveContentType)) {
+    if (!transfer || !isImage) {
       setImageUrl(null);
+      setImageLoadFailed(false);
       return;
     }
 
     let revoked = false;
+    setImageLoadFailed(false);
     apiService
       .getTransferFile(transfer.id)
       .then((blob) => {
         if (revoked) return;
-        const url = URL.createObjectURL(blob);
-        setImageUrl(url);
+        setImageUrl((previousUrl) => {
+          if (previousUrl) URL.revokeObjectURL(previousUrl);
+          return URL.createObjectURL(blob);
+        });
       })
       .catch(() => {
-        if (!revoked) setImageUrl(null);
+        if (!revoked) setImageLoadFailed(true);
       });
 
     return () => {
       revoked = true;
-      setImageUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
+      setImageUrl((previousUrl) => {
+        if (previousUrl) URL.revokeObjectURL(previousUrl);
         return null;
       });
     };
-  }, [apiService, transfer?.id, effectiveContentType]);
+  }, [apiService, transfer?.id, isImage]);
 
   const handleClose = useCallback(() => {
     homeService.setPreviewTransfer(null);
   }, [homeService]);
 
+  useEffect(() => {
+    if (!transfer) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') handleClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [transfer, handleClose]);
+
   const handleBackdropClick = useCallback(
-    (e: React.MouseEvent) => {
-      if (e.currentTarget === e.target) {
-        handleClose();
-      }
+    (event: React.MouseEvent) => {
+      if (event.currentTarget === event.target) handleClose();
     },
     [handleClose]
   );
@@ -72,84 +86,104 @@ const PreviewModal = observer(() => {
     try {
       const blob = await apiService.getTransferFile(transfer.id);
       const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = transfer.originalFileName || 'download';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = transfer.originalFileName || 'download';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
       URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error('Download failed:', err);
+    } catch (error) {
+      console.error('Download failed:', error);
+      toastService.show('下载失败，请重试', 'error');
     }
-  }, [apiService, transfer]);
+  }, [apiService, transfer, toastService]);
 
   if (!transfer) return null;
 
-  const isText = firstItem?.type === 'text';
-
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[3px]"
       onClick={handleBackdropClick}
+      role="presentation"
     >
-      <div className="bg-[var(--bg-elevated)] rounded-2xl shadow-xl max-w-lg w-full mx-4 p-6">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-medium text-[var(--text-primary)]">
-            {transfer.originalFileName || '文本消息'}
-          </h3>
+      <div
+        className="flex max-h-[86vh] w-full max-w-[640px] flex-col overflow-hidden rounded-[20px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[0_28px_80px_-24px_rgba(0,0,0,0.38)]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="transfer-preview-title"
+      >
+        <div className="flex shrink-0 items-center gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
+            <FileText size={19} strokeWidth={1.7} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3
+              id="transfer-preview-title"
+              className="truncate text-[15px] font-medium text-[var(--text-primary)]"
+            >
+              {isText ? '文字消息' : transfer.originalFileName || '文件预览'}
+            </h3>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              {formatSize(transfer.totalSize)}
+            </p>
+          </div>
           <button
+            type="button"
             onClick={handleClose}
-            className="p-2 hover:bg-[var(--bg-surface)] rounded-lg transition-colors"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            aria-label="关闭预览"
           >
-            <X size={20} className="text-[var(--text-muted)]" />
+            <X size={18} />
           </button>
         </div>
 
-        {/* Content */}
-        <div className="mb-6">
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {isText ? (
-            <div className="bg-[var(--bg-surface)] rounded-xl p-4 max-h-[300px] overflow-y-auto">
-              <pre className="whitespace-pre-wrap text-sm text-[var(--text-primary)]">
-                {firstItem.content}
+            <div className="max-h-[52vh] overflow-y-auto rounded-[14px] bg-[var(--bg-primary)] p-5">
+              <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-7 text-[var(--text-primary)]">
+                {firstItem?.content}
               </pre>
             </div>
-          ) : imageUrl ? (
-            <div className="bg-[var(--bg-surface)] rounded-xl p-4 text-center">
+          ) : isImage && imageUrl ? (
+            <div className="flex min-h-[240px] items-center justify-center rounded-[14px] bg-[var(--bg-primary)] p-4">
               <img
                 src={imageUrl}
                 alt={transfer.originalFileName}
-                className="max-h-[300px] mx-auto rounded-lg object-contain"
+                className="max-h-[52vh] max-w-full rounded-[10px] object-contain"
               />
             </div>
+          ) : isImage && !imageLoadFailed ? (
+            <div className="flex min-h-[260px] items-center justify-center rounded-[14px] bg-[var(--bg-primary)]">
+              <LoaderCircle size={24} className="animate-spin text-[var(--text-secondary)]" />
+            </div>
           ) : (
-            <div className="bg-[var(--bg-surface)] rounded-xl p-8 text-center">
-              <FileText size={48} className="mx-auto text-[var(--text-muted)] mb-2" />
-              <div className="text-sm text-[var(--text-secondary)]">
+            <div className="flex min-h-[260px] flex-col items-center justify-center rounded-[14px] bg-[var(--bg-primary)] px-6 text-center">
+              <FileText size={40} strokeWidth={1.4} className="mb-4 text-[var(--text-muted)]" />
+              <p className="max-w-full truncate text-sm font-medium text-[var(--text-primary)]">
                 {transfer.originalFileName}
-              </div>
-              <div className="text-xs text-[var(--text-muted)] mt-1">
-                {formatSize(transfer.totalSize)}
-              </div>
+              </p>
+              <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
+                {imageLoadFailed ? '预览加载失败，可以下载后查看' : '此文件暂不支持在线预览'}
+              </p>
             </div>
           )}
         </div>
 
-        {/* Actions */}
-        <div className="flex gap-3">
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-5 py-4">
           <button
+            type="button"
             onClick={handleClose}
-            className="flex-1 px-4 py-2.5 bg-[var(--bg-surface)] text-[var(--text-primary)] rounded-xl hover:bg-[var(--bg-surface)]/80 transition-colors flex items-center justify-center gap-2"
+            className="h-10 rounded-[11px] px-4 text-[13px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
           >
-            <Eye size={18} />
-            预览
+            关闭
           </button>
           <button
+            type="button"
             onClick={handleDownload}
-            className="flex-1 px-4 py-2.5 bg-[var(--primary)] text-white rounded-xl hover:bg-[var(--primary)]/90 transition-colors flex items-center justify-center gap-2"
+            className="inline-flex h-10 items-center justify-center gap-2 rounded-[11px] bg-[var(--primary)] px-4 text-[13px] font-medium text-[var(--on-primary)] transition-colors hover:bg-[var(--primary-hover)]"
           >
-            <Download size={18} />
+            <Download size={16} />
             下载
           </button>
         </div>

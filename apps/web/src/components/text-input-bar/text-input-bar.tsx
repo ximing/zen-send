@@ -1,34 +1,26 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { observer, useService } from '@rabjs/react';
-import { ArrowUp, Paperclip } from 'lucide-react';
+import { ArrowUp, LoaderCircle, Paperclip } from 'lucide-react';
 import { HomeService } from '../../pages/home/home.service';
-import { getMimeTypeFromExtension } from '../../lib/zen-bridge';
+import { ToastService } from '../toast/toast.service';
 
-export const TextInputBar = observer(function TextInputBar() {
+interface TextInputBarProps {
+  onPickFiles: () => void;
+}
+
+export const TextInputBar = observer(function TextInputBar({ onPickFiles }: TextInputBarProps) {
   const homeService = useService(HomeService);
+  const toastService = useService(ToastService);
   const [text, setText] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const handleFileSelect = useCallback(
-    async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(e.target.files || []);
-      if (files.length === 0) return;
-
-      const buffers = await Promise.all(files.map((f) => f.arrayBuffer()));
-      const fileData = files.map((file, i) => ({
-        name: file.name,
-        size: file.size,
-        type: file.type || getMimeTypeFromExtension(file.name),
-        data: buffers[i],
-      }));
-
-      homeService.sendFiles(fileData);
-
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    },
-    [homeService]
-  );
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    textarea.style.height = 'auto';
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 144)}px`;
+  }, [text]);
 
   const handleSendText = useCallback(async () => {
     const trimmedText = text.trim();
@@ -38,68 +30,84 @@ export const TextInputBar = observer(function TextInputBar() {
     try {
       await homeService.sendText(trimmedText);
       setText('');
-    } catch (err) {
-      console.error('Failed to send text:', err);
+    } catch (error) {
+      console.error('Failed to send text:', error);
+      toastService.show('发送失败，请重试', 'error');
     } finally {
       setIsSending(false);
     }
-  }, [text, homeService, isSending]);
+  }, [text, homeService, isSending, toastService]);
 
   const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
+    (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+      if (
+        event.key === 'Enter' &&
+        !event.shiftKey &&
+        !event.nativeEvent.isComposing &&
+        !isSending
+      ) {
+        event.preventDefault();
         handleSendText();
       }
     },
-    [handleSendText]
+    [handleSendText, isSending]
   );
 
   const canSend = text.trim().length > 0 && !isSending;
 
   return (
-    <div className="flex items-center gap-2 bg-[var(--bg-surface)] rounded-[14px] p-[6px_6px_6px_8px] shrink-0">
-      <button
-        type="button"
-        onClick={() => fileInputRef.current?.click()}
-        title="选择文件"
-        className="w-9 h-9 shrink-0 rounded-[10px] flex items-center justify-center
-                   text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]
-                   transition-colors"
-      >
-        <Paperclip size={19} />
-      </button>
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        className="hidden"
-        onChange={handleFileSelect}
-      />
-      <input
-        type="text"
+    <div className="rounded-[18px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-[0_10px_36px_-24px_rgba(44,44,44,0.3)] transition-[border-color,box-shadow] focus-within:border-[var(--accent)] focus-within:shadow-[0_12px_40px_-24px_rgba(44,44,44,0.38)]">
+      <textarea
+        ref={textareaRef}
+        rows={1}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(event) => setText(event.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="写点文字,回车发送;文件直接拖进来"
-        className="flex-1 h-9 bg-transparent outline-none border-none
-                   text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+        placeholder="输入要发送的文字…"
+        aria-label="输入要发送的文字"
+        style={{ outline: 'none' }}
+        className="max-h-36 min-h-[48px] w-full resize-none overflow-y-auto border-none bg-transparent px-2 py-2 text-[15px] leading-6 text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
       />
-      <button
-        type="button"
-        onClick={handleSendText}
-        disabled={!canSend}
-        className={`inline-flex items-center gap-1.5 h-9 px-[15px] rounded-[10px]
-                    text-[13px] font-medium shrink-0 transition-colors
-                    ${
-                      canSend
-                        ? 'bg-[var(--accent)] text-white'
-                        : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
-                    }`}
-      >
-        <ArrowUp size={14} />
-        发送
-      </button>
+
+      <div className="mt-1 flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={onPickFiles}
+            title="选择文件"
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-[10px] px-2.5 text-[13px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+          >
+            <Paperclip size={17} />
+            <span>添加文件</span>
+          </button>
+          <span className="hidden truncate text-[11px] text-[var(--text-muted)] sm:inline">
+            也可以拖放到页面任意位置
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3">
+          <span className="hidden text-[11px] text-[var(--text-muted)] md:inline">
+            Enter 发送 · Shift + Enter 换行
+          </span>
+          <button
+            type="button"
+            onClick={handleSendText}
+            disabled={!canSend}
+            className={`inline-flex h-10 items-center justify-center gap-2 rounded-[11px] px-4 text-[13px] font-medium transition-all ${
+              canSend
+                ? 'bg-[var(--primary)] text-[var(--on-primary)] hover:bg-[var(--primary-hover)] active:scale-[0.98]'
+                : 'cursor-not-allowed bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+            }`}
+          >
+            {isSending ? (
+              <LoaderCircle size={15} className="animate-spin" />
+            ) : (
+              <ArrowUp size={15} strokeWidth={2.2} />
+            )}
+            {isSending ? '发送中' : '发送'}
+          </button>
+        </div>
+      </div>
     </div>
   );
 });

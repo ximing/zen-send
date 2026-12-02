@@ -1,4 +1,3 @@
-import React from 'react';
 import { observer, useService } from '@rabjs/react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -11,8 +10,11 @@ import {
   Plus,
   Trash2,
   Search,
+  ChevronDown,
+  X,
 } from 'lucide-react';
 import { AuthService } from '../../services/auth.service';
+import BrandLogo from '../brand-logo';
 import { ThemeService } from '../../services/theme.service';
 import { NoteService } from '../../services/note.service';
 import { NoteSearchService } from '../../services/note-search.service';
@@ -32,8 +34,24 @@ function NavContentInner({ onNavigate }: NavContentProps) {
   const noteSearch = useService(NoteSearchService);
   const toastService = useService(ToastService);
 
+  const user = authService.user;
+  const isHome = location.pathname === '/';
+  const isNotes = location.pathname.startsWith('/notes');
+  const isSettings = location.pathname === '/settings';
+  const displayName = user?.nickname || user?.email?.split('@')[0] || '用户';
+
+  const handleHome = () => {
+    navigate('/');
+    onNavigate?.();
+  };
+
   const handleThemeToggle = () => {
     themeService.toggleTheme();
+    onNavigate?.();
+  };
+
+  const handleSettings = () => {
+    navigate('/settings');
     onNavigate?.();
   };
 
@@ -43,153 +61,148 @@ function NavContentInner({ onNavigate }: NavContentProps) {
     navigate('/login');
   };
 
-  const handleHome = () => {
-    navigate('/');
-    onNavigate?.();
+  const handleCreateNote = async () => {
+    await noteService.createNote();
+    if (noteService.currentNoteId) {
+      navigate(`/notes/${noteService.currentNoteId}`);
+      onNavigate?.();
+    }
   };
 
-  const user = authService.user;
-
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* User Info Section - Fixed */}
-      <div
-        className="h-14 flex items-center gap-2 px-4 shrink-0 hover:bg-[var(--bg-surface)] transition-colors cursor-pointer"
-        onClick={() => {
-          navigate('/settings');
-          onNavigate?.();
-        }}
-      >
-        {user?.avatarUrl ? (
-          <img
-            src={user.avatarUrl}
-            alt="Avatar"
-            className="w-9 h-9 rounded-full object-cover shrink-0"
-          />
-        ) : (
-          <div className="w-9 h-9 rounded-full bg-[var(--accent-soft)] flex items-center justify-center shrink-0">
-            <span className="text-sm font-semibold text-[var(--accent)]">
-              {user?.email?.charAt(0).toUpperCase() ?? '?'}
-            </span>
-          </div>
-        )}
-        <span className="text-sm font-semibold text-[var(--text-primary)] truncate">
-          {user?.nickname || user?.email?.split('@')[0] || 'User'}
-        </span>
-      </div>
-
-      {/* Navigation Items - Fixed */}
-      <div className="pt-2 px-3 shrink-0">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <div className="flex h-16 shrink-0 items-center justify-between px-4">
         <button
+          type="button"
           onClick={handleHome}
-          className={`w-full flex items-center gap-3 py-3.5 px-3 rounded-lg transition-colors relative
-            ${
-              location.pathname === '/'
-                ? 'bg-[var(--bg-surface)] text-[var(--accent)]'
-                : 'hover:bg-[var(--bg-surface)] text-[var(--text-primary)]'
-            }`}
+          className="flex items-center gap-2.5 rounded-lg text-left"
+          aria-label="返回文件传输"
         >
-          {location.pathname === '/' && (
-            <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r bg-[var(--accent)]" />
-          )}
-          <ArrowLeftRight size={20} />
-          <span className="text-base">文件传输</span>
+          <BrandLogo size={32} className="shrink-0" />
+          <span className="text-[16px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
+            Zen Send
+          </span>
         </button>
+        {onNavigate && (
+          <button
+            type="button"
+            onClick={onNavigate}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+            aria-label="关闭菜单"
+          >
+            <X size={18} />
+          </button>
+        )}
       </div>
 
-      {/* Note section - Fixed header + Scrollable list */}
-      <div className="h-3 shrink-0" />
-      <div className="px-3 flex flex-col min-h-0 flex-1">
-        {/* Note button - Fixed */}
+      <div className="shrink-0 px-3 pb-2">
         <button
-          onClick={() => noteService.toggleNoteList()}
-          className={`w-full flex items-center gap-3 py-3.5 px-3 rounded-lg transition-colors relative shrink-0
-            ${
-              location.pathname.startsWith('/notes')
-                ? 'bg-[var(--bg-surface)] text-[var(--accent)]'
-                : 'hover:bg-[var(--bg-surface)] text-[var(--text-primary)]'
-            }`}
+          type="button"
+          onClick={handleHome}
+          aria-current={isHome ? 'page' : undefined}
+          className={`relative flex h-11 w-full items-center gap-3 rounded-[10px] px-3 text-sm font-medium transition-colors ${
+            isHome
+              ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]/65 hover:text-[var(--text-primary)]'
+          }`}
         >
-          {location.pathname.startsWith('/notes') && (
-            <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r bg-[var(--accent)]" />
+          {isHome && (
+            <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-[var(--accent)]" />
           )}
-          <Notebook size={20} />
-          <span className="text-base">笔记</span>
-          <Plus
-            size={16}
-            className="ml-auto text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-            onClick={async (e) => {
-              e.stopPropagation();
-              await noteService.createNote();
-              if (noteService.currentNoteId) {
-                navigate(`/notes/${noteService.currentNoteId}`);
-                onNavigate?.();
-              }
-            }}
-          />
+          <ArrowLeftRight size={18} className={isHome ? 'text-[var(--accent)]' : ''} />
+          <span>文件传输</span>
         </button>
 
-        {/* Note list - Scrollable only this part */}
+        <div className="mt-1 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => noteService.toggleNoteList()}
+            aria-expanded={noteService.noteListExpanded}
+            aria-current={isNotes ? 'page' : undefined}
+            className={`relative flex h-11 min-w-0 flex-1 items-center gap-3 rounded-[10px] px-3 text-sm font-medium transition-colors ${
+              isNotes
+                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)]/65 hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {isNotes && (
+              <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-[var(--accent)]" />
+            )}
+            <Notebook size={18} className={isNotes ? 'text-[var(--accent)]' : ''} />
+            <span>笔记</span>
+            <ChevronDown
+              size={14}
+              className={`ml-auto text-[var(--text-muted)] transition-transform duration-200 ${
+                noteService.noteListExpanded ? '' : '-rotate-90'
+              }`}
+            />
+          </button>
+          <button
+            type="button"
+            onClick={handleCreateNote}
+            className="flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+            aria-label="新建笔记"
+            title="新建笔记"
+          >
+            <Plus size={17} />
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={() => {
             noteSearch.openPalette();
             onNavigate?.();
           }}
-          className="group mt-1.5 mb-2 flex h-8 w-full shrink-0 items-center gap-2 rounded-lg bg-[var(--bg-surface)] px-2.5 text-[13px] text-[var(--text-muted)] transition-colors hover:text-[var(--text-secondary)]"
-          style={{ outline: 'none' }}
+          className="mt-2 flex h-9 w-full items-center gap-2 rounded-[9px] bg-[var(--bg-surface)]/65 px-3 text-[13px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-secondary)]"
         >
-          <Search size={13} className="shrink-0" />
+          <Search size={14} className="shrink-0" />
           <span className="flex-1 truncate text-left">搜索笔记</span>
-          <kbd
-            className="inline-flex h-[18px] items-center rounded-[4px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1 text-[10px] font-medium leading-none text-[var(--text-muted)]"
-            style={{ fontFamily: 'inherit' }}
-          >
+          <kbd className="inline-flex h-[19px] items-center rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 font-sans text-[10px] font-medium leading-none text-[var(--text-muted)]">
             {searchShortcutLabel()}
           </kbd>
         </button>
+      </div>
 
-        {noteService.noteListExpanded && (
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div
-              className="overflow-y-auto min-h-0 flex-1"
-              style={{
-                paddingLeft: '24px',
-                scrollbarWidth: 'thin',
-                scrollbarColor: 'var(--text-muted) transparent',
-              }}
-            >
-              {noteService.notes.length === 0 && (
-                <div className="px-3 py-2 text-sm" style={{ color: 'var(--text-muted)' }}>
-                  还没有笔记，点击 + 创建
-                </div>
-              )}
-              {noteService.notes.map((note) => (
+      {noteService.noteListExpanded ? (
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+          <div className="ml-[18px] border-l border-[var(--border-subtle)] pl-2">
+            {noteService.notes.length === 0 && (
+              <p className="px-3 py-2 text-xs leading-5 text-[var(--text-muted)]">
+                还没有笔记，点击上方 + 创建
+              </p>
+            )}
+            {noteService.notes.map((note) => {
+              const isCurrent = location.pathname === `/notes/${note.id}`;
+              return (
                 <div
                   key={note.id}
-                  onClick={() => {
-                    navigate(`/notes/${note.id}`);
-                    onNavigate?.();
-                  }}
-                  className="flex items-center justify-between px-3 py-1.5 cursor-pointer group rounded-lg hover:bg-[var(--bg-surface)] transition-colors"
-                  style={{
-                    color:
-                      location.pathname === `/notes/${note.id}`
-                        ? 'var(--accent)'
-                        : 'var(--text-secondary)',
-                  }}
+                  className={`group relative flex h-9 items-center rounded-lg transition-colors ${
+                    isCurrent ? 'bg-[var(--bg-surface)]' : 'hover:bg-[var(--bg-surface)]/65'
+                  }`}
                 >
-                  <span
-                    className="truncate text-sm"
-                    style={{
-                      fontWeight: location.pathname === `/notes/${note.id}` ? 500 : 400,
+                  {isCurrent && (
+                    <span className="absolute -left-[9px] top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[var(--accent)]" />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigate(`/notes/${note.id}`);
+                      onNavigate?.();
                     }}
+                    aria-current={isCurrent ? 'page' : undefined}
+                    className={`h-full min-w-0 flex-1 truncate px-2.5 text-left text-[13px] ${
+                      isCurrent
+                        ? 'font-medium text-[var(--text-primary)]'
+                        : 'text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'
+                    }`}
+                    title={note.title}
                   >
                     {note.title}
-                  </span>
+                  </button>
                   <button
-                    onClick={async (e) => {
-                      e.stopPropagation();
+                    type="button"
+                    onClick={async () => {
                       const confirmed = await toastService.confirm('确定删除该笔记？');
                       if (confirmed) {
                         await noteService.deleteNote(note.id);
@@ -198,53 +211,86 @@ function NavContentInner({ onNavigate }: NavContentProps) {
                         }
                       }
                     }}
-                    className="opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer flex items-center justify-center w-6 h-6 -mr-1 rounded hover:bg-[var(--border-subtle)] hover:text-[var(--text-primary)]"
-                    style={{ color: 'var(--text-muted)' }}
+                    className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-elevated)] hover:text-[var(--color-error)] focus:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
+                    aria-label={`删除笔记 ${note.title}`}
+                    title="删除笔记"
                   >
-                    <Trash2 size={12} />
+                    <Trash2 size={13} />
                   </button>
                 </div>
-              ))}
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1" />
+      )}
+
+      <div className="shrink-0 p-3 pt-2">
+        <div className="rounded-[14px] bg-[var(--bg-surface)] p-2 shadow-[0_1px_2px_rgba(44,44,44,0.04)]">
+          <div className="flex min-w-0 items-center gap-3 px-2 py-2">
+            {user?.avatarUrl ? (
+              <img
+                src={user.avatarUrl}
+                alt=""
+                className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-[var(--accent-soft)]"
+              />
+            ) : (
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-sm font-semibold text-[var(--accent)]">
+                {displayName.charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                {displayName}
+              </div>
+              <div
+                className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)]"
+                title={user?.email}
+              >
+                {user?.email || '本地用户'}
+              </div>
             </div>
           </div>
-        )}
-      </div>
 
-      {/* Bottom Actions - Fixed */}
-      <div className="shrink-0 px-3 pb-4 pt-2 border-t border-[var(--border-subtle)] mt-auto">
-        <button
-          onClick={handleThemeToggle}
-          className="w-full flex items-center gap-3 py-3.5 px-3 hover:bg-[var(--bg-surface)] rounded-lg transition-colors"
-        >
-          {themeService.resolvedTheme === 'dark' ? (
-            <Sun size={20} className="text-[var(--text-primary)]" />
-          ) : (
-            <Moon size={20} className="text-[var(--text-primary)]" />
-          )}
-          <span className="text-base text-[var(--text-primary)]">
-            {themeService.resolvedTheme === 'dark' ? 'Light Mode' : 'Dark Mode'}
-          </span>
-        </button>
-
-        <button
-          onClick={() => {
-            navigate('/settings');
-            onNavigate?.();
-          }}
-          className={`w-full flex items-center gap-3 py-3.5 px-3 rounded-lg transition-colors
-            ${location.pathname === '/settings' ? 'bg-[var(--bg-surface)] text-[var(--accent)]' : 'hover:bg-[var(--bg-surface)] text-[var(--text-primary)]'}`}
-        >
-          <Settings size={20} />
-          <span className="text-base">设置</span>
-        </button>
-
-        <button
-          onClick={handleLogout}
-          className="w-full flex items-center gap-3 py-3.5 px-3 hover:bg-[var(--bg-surface)] rounded-lg transition-colors"
-        >
-          <LogOut size={20} className="text-[var(--text-primary)]" />
-          <span className="text-base text-[var(--text-primary)]">Logout</span>
-        </button>
+          <div className="mt-1 grid grid-cols-3 gap-1 border-t border-[var(--border-subtle)] pt-2">
+            <button
+              type="button"
+              onClick={handleThemeToggle}
+              className="flex h-12 flex-col items-center justify-center gap-1 rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              aria-label={
+                themeService.resolvedTheme === 'dark' ? '切换到浅色模式' : '切换到深色模式'
+              }
+              title={themeService.resolvedTheme === 'dark' ? '切换到浅色模式' : '切换到深色模式'}
+            >
+              {themeService.resolvedTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+              <span className="text-[11px]">
+                {themeService.resolvedTheme === 'dark' ? '浅色' : '深色'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSettings}
+              aria-current={isSettings ? 'page' : undefined}
+              className={`flex h-12 flex-col items-center justify-center gap-1 rounded-lg transition-colors ${
+                isSettings
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Settings size={17} />
+              <span className="text-[11px]">设置</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex h-12 flex-col items-center justify-center gap-1 rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--color-error)]"
+            >
+              <LogOut size={17} />
+              <span className="text-[11px]">退出</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

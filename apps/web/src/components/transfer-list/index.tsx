@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { observer, useService } from '@rabjs/react';
 import { VList, type VListHandle } from 'virtua';
-import { ChevronUp, Paperclip } from 'lucide-react';
+import { ChevronUp, FolderOpen, SearchX, Upload } from 'lucide-react';
 import { HomeService } from '../../pages/home/home.service';
 import { DeviceService } from '../../services/device.service';
 import { SocketService } from '../../services/socket.service';
@@ -14,6 +14,10 @@ import type { TransferSession } from '@zen-send/shared';
 type TransferListRow =
   | { type: 'header'; key: string; label: string }
   | { type: 'item'; key: string; transfer: TransferSession };
+
+interface TransferListProps {
+  onPickFiles: () => void;
+}
 
 function buildTransferListRows(transfers: TransferSession[]): TransferListRow[] {
   const newestFirst = transfers.slice().reverse();
@@ -36,7 +40,7 @@ function buildTransferListRows(transfers: TransferSession[]): TransferListRow[] 
   return rows;
 }
 
-function TransferListInner() {
+function TransferListInner({ onPickFiles }: TransferListProps) {
   const homeService = useService(HomeService);
   const deviceService = useService(DeviceService);
   const socketService = useService(SocketService);
@@ -58,7 +62,7 @@ function TransferListInner() {
       homeService.addTransfer(session);
 
       if (!atTopRef.current) {
-        setNewTransferCount((c) => c + 1);
+        setNewTransferCount((count) => count + 1);
       }
     };
 
@@ -111,29 +115,31 @@ function TransferListInner() {
         const apiService = homeService.apiService;
         const blob = await apiService.getTransferFile(transfer.id);
         const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = transfer.originalFileName || 'download';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = transfer.originalFileName || 'download';
+        document.body.appendChild(anchor);
+        anchor.click();
+        document.body.removeChild(anchor);
         URL.revokeObjectURL(url);
-      } catch (err) {
-        console.error('Download failed:', err);
+      } catch (error) {
+        console.error('Download failed:', error);
+        toastService.show('下载失败，请重试', 'error');
       }
     },
-    [homeService]
+    [homeService, toastService]
   );
 
   const handleDelete = useCallback(
     async (transfer: TransferSession) => {
-      const ok = await toastService.confirm('确定要删除这条记录吗？');
-      if (!ok) return;
+      const confirmed = await toastService.confirm('确定要删除这条记录吗？');
+      if (!confirmed) return;
       try {
         await homeService.apiService.deleteTransfer(transfer.id);
         homeService.loadTransfers();
-      } catch (err) {
-        console.error('Delete failed:', err);
+      } catch (error) {
+        console.error('Delete failed:', error);
+        toastService.show('删除失败，请重试', 'error');
       }
     },
     [homeService, toastService]
@@ -141,8 +147,16 @@ function TransferListInner() {
 
   if (homeService.isLoading && homeService.transfers.length === 0) {
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="w-6 h-6 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" />
+      <div className="flex-1 space-y-2 px-5 pt-2 md:px-6" aria-label="正在加载传输记录">
+        {[0, 1, 2].map((item) => (
+          <div key={item} className="flex animate-pulse items-center gap-3 px-2 py-4">
+            <div className="h-12 w-12 rounded-[13px] bg-[var(--bg-elevated)]" />
+            <div className="flex-1">
+              <div className="h-3 w-2/5 rounded-full bg-[var(--bg-elevated)]" />
+              <div className="mt-2.5 h-2.5 w-1/4 rounded-full bg-[var(--bg-elevated)]" />
+            </div>
+          </div>
+        ))}
       </div>
     );
   }
@@ -150,20 +164,49 @@ function TransferListInner() {
   const transfers = homeService.filteredTransfers;
 
   if (transfers.length === 0) {
-    const isFilterEmpty = homeService.filter !== 'all';
+    const isFilterEmpty = homeService.filter !== 'all' || homeService.searchQuery.trim().length > 0;
+
     return (
-      <div className="flex-1 flex flex-col items-center text-center pt-[72px] pb-10 px-4">
-        <div className="w-[76px] h-[76px] rounded-full bg-[var(--bg-elevated)] text-[var(--text-muted)] flex items-center justify-center mb-[18px]">
-          <Paperclip size={32} />
-        </div>
-        <p className="text-[15px] font-medium text-[var(--text-primary)]">
-          {isFilterEmpty ? '该分类下暂无记录' : '还没有传输记录'}
-        </p>
-        <p className="text-[13px] text-[var(--text-secondary)] mt-1.5 leading-[1.7]">
-          把文件拖进窗口,或在上方写一段文字
-          <br />
-          记录会按天整理在这里
-        </p>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-8 md:px-6">
+        {isFilterEmpty ? (
+          <div className="flex min-h-[220px] flex-col items-center justify-center text-center">
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-[16px] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
+              <SearchX size={22} />
+            </div>
+            <p className="text-sm font-medium text-[var(--text-primary)]">没有符合条件的记录</p>
+            <p className="mt-1.5 text-xs text-[var(--text-secondary)]">换个分类看看其他内容</p>
+            <button
+              type="button"
+              onClick={() => {
+                homeService.setTypeFilter('all');
+                homeService.setSearchQuery('');
+              }}
+              className="mt-4 rounded-[10px] px-3 py-2 text-xs font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-elevated)]"
+            >
+              查看全部记录
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={onPickFiles}
+            className="group flex min-h-[230px] w-full flex-col items-center justify-center rounded-[20px] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)]/35 px-6 text-center transition-[border-color,background-color] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
+          >
+            <div className="relative mb-4 flex h-14 w-14 items-center justify-center rounded-[18px] bg-[var(--bg-elevated)] text-[var(--text-secondary)] transition-colors group-hover:bg-[var(--bg-surface)] group-hover:text-[var(--accent)]">
+              <Upload size={24} strokeWidth={1.7} />
+            </div>
+            <span className="text-[15px] font-medium text-[var(--text-primary)]">
+              把文件拖到这里
+            </span>
+            <span className="mt-1.5 text-xs leading-5 text-[var(--text-secondary)]">
+              支持多文件和文件夹，传输记录会按天整理
+            </span>
+            <span className="mt-4 inline-flex h-9 items-center gap-2 rounded-[10px] bg-[var(--bg-surface)] px-3.5 text-xs font-medium text-[var(--text-primary)] shadow-[0_1px_3px_rgba(44,44,44,0.06)]">
+              <FolderOpen size={15} />
+              浏览文件
+            </span>
+          </button>
+        )}
         <PreviewModal />
       </div>
     );
@@ -172,17 +215,18 @@ function TransferListInner() {
   const rows = buildTransferListRows(transfers);
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-hidden relative">
+    <div className="relative min-h-0 flex-1 overflow-hidden">
       <VList ref={vlistRef} style={{ height: '100%' }} onScroll={handleScroll}>
         {rows.map((row, index) =>
           row.type === 'header' ? (
             <div
               key={row.key}
-              className={`text-[12px] text-[var(--text-muted)] mx-[18px] mb-2 ${
-                index === 0 ? 'mt-0' : 'mt-[22px]'
+              className={`flex items-center gap-3 px-7 pb-2 text-[11px] text-[var(--text-muted)] ${
+                index === 0 ? 'pt-1' : 'pt-5'
               }`}
             >
-              {row.label}
+              <span className="shrink-0 font-medium">{row.label}</span>
+              <span className="h-px flex-1 bg-[var(--border-subtle)]" />
             </div>
           ) : (
             <TransferItem
@@ -195,22 +239,22 @@ function TransferListInner() {
           )
         )}
         {homeService.isLoadingOlder && (
-          <div className="py-4 text-center">
-            <div className="w-5 h-5 border-2 border-[var(--text-secondary)] border-t-transparent rounded-full animate-spin mx-auto" />
+          <div className="py-5 text-center text-xs text-[var(--text-secondary)]">
+            正在加载更早的记录…
           </div>
         )}
+        <div className="h-5" />
       </VList>
 
       {newTransferCount > 0 && (
-        <div
-          className="absolute top-4 left-1/2 -translate-x-1/2 flex items-center gap-2
-            px-4 py-2 rounded-full bg-[var(--accent)] text-white text-sm font-medium
-            shadow-lg cursor-pointer hover:bg-[var(--accent)]/90 transition-colors z-10"
+        <button
+          type="button"
+          className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full bg-[var(--primary)] px-4 py-2 text-xs font-medium text-[var(--on-primary)] shadow-lg transition-transform hover:-translate-y-0.5"
           onClick={scrollToTop}
         >
-          <ChevronUp size={16} />
-          <span>有 {newTransferCount} 条新记录</span>
-        </div>
+          <ChevronUp size={15} />
+          <span>{newTransferCount} 条新记录</span>
+        </button>
       )}
 
       <PreviewModal />
