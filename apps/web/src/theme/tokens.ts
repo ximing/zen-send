@@ -1,50 +1,58 @@
 export const theme = {
   light: {
-    bgPrimary: '#F7F5F2',
+    bgPrimary: '#F5F6F2',
     bgSurface: '#FFFFFF',
-    bgElevated: '#EEECE9',
+    bgElevated: '#E7EAE2',
+    bgSidebar: '#EDF0E9',
     bgOverlay: 'rgba(0, 0, 0, 0.5)',
-    primary: '#2C2C2C',
-    primaryHover: '#3C3C3C',
-    primaryPressed: '#1C1C1C',
-    onPrimary: '#F7F5F2',
-    secondary: '#9A958F',
-    secondaryHover: '#8A857C',
-    accent: '#8B9A7D',
-    accentSoft: 'rgba(139, 154, 125, 0.12)',
-    textPrimary: '#2C2C2C',
-    textSecondary: '#9A958F',
-    textMuted: '#B5AFA8',
-    textDisabled: '#DDD8D0',
-    onSurface: '#2C2C2C',
-    borderFocus: '#8B9A7D',
-    success: '#8B9A7D',
+    primary: '#2B3227',
+    primaryHover: '#3B4435',
+    primaryPressed: '#1D231B',
+    onPrimary: '#F7F9F4',
+    secondary: '#646E5D',
+    secondaryHover: '#525C4B',
+    accent: '#6D7F5D',
+    accentSoft: 'rgba(109, 127, 93, 0.13)',
+    textPrimary: '#292E26',
+    textSecondary: '#646E5D',
+    textMuted: '#7B8473',
+    textDisabled: '#C3CABD',
+    onSurface: '#292E26',
+    borderSubtle: '#DDE2D7',
+    borderFocus: '#6D7F5D',
+    scrollbarThumb: '#7F8E72',
+    scrollbarThumbHover: '#637355',
+    success: '#6D7F5D',
     warning: '#ca8a04',
     error: '#dc2626',
     info: '#2563eb',
   },
   dark: {
-    bgPrimary: '#1C1C1E',
-    bgSurface: '#242426',
-    bgElevated: '#2C2C2E',
-    bgHeader: '#3A3A3C',
+    bgPrimary: '#181A17',
+    bgSurface: '#242721',
+    bgElevated: '#30352C',
+    bgSidebar: '#1F221D',
+    bgHeader: '#242721',
     bgOverlay: 'rgba(0, 0, 0, 0.7)',
-    primary: '#3A3A3C',
-    primaryHover: '#4A4A4C',
-    primaryPressed: '#2A2A2C',
-    onPrimary: '#E5E2DC',
-    secondary: '#8A8880',
-    secondaryHover: '#9A9890',
-    accent: '#8B9A7D',
-    accentSoft: 'rgba(139, 154, 125, 0.12)',
-    textPrimary: '#E5E2DC',
-    textSecondary: '#8A8880',
-    textMuted: '#6B6860',
-    textFaint: '#4A4A4C',
-    textDisabled: '#5A5A5C',
-    onSurface: '#E5E2DC',
-    borderFocus: '#8B9A7D',
-    success: '#8B9A7D',
+    primary: '#A6B798',
+    primaryHover: '#B8C7AB',
+    primaryPressed: '#91A482',
+    onPrimary: '#1B2118',
+    secondary: '#A4AC9D',
+    secondaryHover: '#BAC2B3',
+    accent: '#A6B798',
+    accentSoft: 'rgba(166, 183, 152, 0.14)',
+    textPrimary: '#E9ECE4',
+    textSecondary: '#A4AC9D',
+    textMuted: '#808A78',
+    textFaint: '#596250',
+    textDisabled: '#545D4D',
+    onSurface: '#E9ECE4',
+    borderSubtle: '#363C31',
+    borderFocus: '#A6B798',
+    scrollbarThumb: '#606C57',
+    scrollbarThumbHover: '#849475',
+    success: '#A6B798',
     warning: '#fbbf24',
     error: '#f87171',
     info: '#60a5fa',
@@ -55,6 +63,7 @@ export type Theme = {
   bgPrimary: string;
   bgSurface: string;
   bgElevated: string;
+  bgSidebar: string;
   bgHeader?: string;
   bgOverlay: string;
   primary: string;
@@ -71,7 +80,10 @@ export type Theme = {
   textFaint?: string;
   textDisabled: string;
   onSurface: string;
+  borderSubtle: string;
   borderFocus: string;
+  scrollbarThumb: string;
+  scrollbarThumbHover: string;
   success: string;
   warning: string;
   error: string;

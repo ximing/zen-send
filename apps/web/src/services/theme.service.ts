@@ -23,11 +23,7 @@ export class ThemeService extends Service {
   }
 
   get mode(): ThemeMode {
-    const stored = localStorage.getItem(storageKey);
-    if (stored === 'light' || stored === 'dark' || stored === 'system') {
-      return stored;
-    }
-    return 'system';
+    return this._mode;
   }
 
   get resolvedTheme(): 'light' | 'dark' {

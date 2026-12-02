@@ -8,37 +8,42 @@
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
 
   /* Backgrounds */
-  --bg-primary: #f7f5f2;
+  --bg-primary: #f5f6f2;
   --bg-surface: #ffffff;
-  --bg-elevated: #eeece9;
+  --bg-elevated: #e7eae2;
+  --bg-sidebar: #edf0e9;
   --bg-overlay: rgba(0, 0, 0, 0.5);
 
   /* Borders */
-  --border-subtle: #e8e5e0;
-  --border-focus: #8b9a7d;
+  --border-subtle: #dde2d7;
+  --border-focus: #6d7f5d;
 
   /* Text — Light */
-  --text-primary: #2c2c2c;
-  --text-secondary: #9a958f;
-  --text-muted: #b5afa8;
-  --text-disabled: #ddd8d0;
-  --on-surface: #2c2c2c;
+  --text-primary: #292e26;
+  --text-secondary: #646e5d;
+  --text-muted: #7b8473;
+  --text-disabled: #c3cabd;
+  --on-surface: #292e26;
 
   /* Accent — Sage Green */
-  --accent: #8b9a7d;
-  --accent-soft: rgba(139, 154, 125, 0.12);
+  --accent: #6d7f5d;
+  --accent-soft: rgba(109, 127, 93, 0.13);
+
+  /* Scrollbars */
+  --scrollbar-thumb: #7f8e72;
+  --scrollbar-thumb-hover: #637355;
 
   /* Semantic */
   --color-error: #dc2626;
-  --color-success: #8b9a7d;
+  --color-success: #6d7f5d;
   --color-warning: #ca8a04;
   --color-info: #2563eb;
 
   /* Primary button (dark) */
-  --on-primary: #f7f5f2;
-  --primary: #2c2c2c;
-  --primary-hover: #3c3c3c;
-  --primary-pressed: #1c1c1c;
+  --on-primary: #f7f9f4;
+  --primary: #2b3227;
+  --primary-hover: #3b4435;
+  --primary-pressed: #1d231b;
 
   /* Transitions */
   --transition-fast: 150ms ease;
@@ -59,39 +64,44 @@
    ============================================ */
 .dark {
   /* Backgrounds */
-  --bg-primary: #1c1c1e;
-  --bg-surface: #242426;
-  --bg-elevated: #2c2c2e;
-  --bg-header: #3a3a3c;
+  --bg-primary: #181a17;
+  --bg-surface: #242721;
+  --bg-elevated: #30352c;
+  --bg-sidebar: #1f221d;
+  --bg-header: #242721;
   --bg-overlay: rgba(0, 0, 0, 0.7);
 
   /* Borders */
-  --border-subtle: #2e2e30;
-  --border-focus: #8b9a7d;
+  --border-subtle: #363c31;
+  --border-focus: #a6b798;
 
   /* Text — Dark */
-  --text-primary: #e5e2dc;
-  --text-secondary: #8a8880;
-  --text-muted: #6b6860;
-  --text-faint: #4a4a4c;
-  --text-disabled: #5a5a5c;
-  --on-surface: #e5e2dc;
+  --text-primary: #e9ece4;
+  --text-secondary: #a4ac9d;
+  --text-muted: #808a78;
+  --text-faint: #596250;
+  --text-disabled: #545d4d;
+  --on-surface: #e9ece4;
 
   /* Accent — Sage Green */
-  --accent: #8b9a7d;
-  --accent-soft: rgba(139, 154, 125, 0.12);
+  --accent: #a6b798;
+  --accent-soft: rgba(166, 183, 152, 0.14);
+
+  /* Scrollbars */
+  --scrollbar-thumb: #606c57;
+  --scrollbar-thumb-hover: #849475;
 
   /* Semantic */
   --color-error: #f87171;
-  --color-success: #8b9a7d;
+  --color-success: #a6b798;
   --color-warning: #fbbf24;
   --color-info: #60a5fa;
 
   /* Primary button */
-  --on-primary: #e5e2dc;
-  --primary: #3a3a3c;
-  --primary-hover: #4a4a4c;
-  --primary-pressed: #2a2a2c;
+  --on-primary: #1b2118;
+  --primary: #a6b798;
+  --primary-hover: #b8c7ab;
+  --primary-pressed: #91a482;
 }
 
 /* ============================================
@@ -133,23 +143,37 @@ input,
     box-shadow var(--transition-fast);
 }
 
-/* Scrollbar styling */
+/* Scrollbar styling — keep thumbs distinct from surfaces in both themes */
+:root {
+  color-scheme: light;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scrollbar-width: thin;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--bg-primary);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--bg-elevated);
-  border-radius: 4px;
+  background: var(--scrollbar-thumb);
+  background-clip: padding-box;
+  border: 2px solid transparent;
+  border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted);
+  background: var(--scrollbar-thumb-hover);
+  background-clip: padding-box;
+  border: 2px solid transparent;
 }
 
 /* Language dropdown hover */
@@ -220,4 +244,3 @@ input,
 .cm-ySelectionCaret:hover .cm-ySelectionInfo {
   opacity: 1;
 }
-

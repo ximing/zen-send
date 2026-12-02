@@ -26,7 +26,7 @@ function DrawerInner({ isOpen, onClose }: DrawerProps) {
       />
 
       <div
-        className={`absolute bottom-0 left-0 top-0 w-[min(300px,86vw)] bg-[var(--bg-elevated)] shadow-2xl transition-transform duration-250 ease-out ${
+        className={`absolute bottom-0 left-0 top-0 w-[min(300px,86vw)] bg-[var(--bg-sidebar)] shadow-2xl transition-transform duration-250 ease-out ${
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
