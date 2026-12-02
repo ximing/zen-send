@@ -64,32 +64,32 @@
    ============================================ */
 .dark {
   /* Backgrounds */
-  --bg-primary: #181a17;
-  --bg-surface: #242721;
-  --bg-elevated: #30352c;
-  --bg-sidebar: #1f221d;
-  --bg-header: #242721;
+  --bg-primary: #191a19;
+  --bg-surface: #242523;
+  --bg-elevated: #2e2f2c;
+  --bg-sidebar: #1f201f;
+  --bg-header: #242523;
   --bg-overlay: rgba(0, 0, 0, 0.7);
 
   /* Borders */
-  --border-subtle: #363c31;
+  --border-subtle: #363733;
   --border-focus: #a6b798;
 
   /* Text — Dark */
-  --text-primary: #e9ece4;
-  --text-secondary: #a4ac9d;
-  --text-muted: #808a78;
-  --text-faint: #596250;
-  --text-disabled: #545d4d;
-  --on-surface: #e9ece4;
+  --text-primary: #e8e7e2;
+  --text-secondary: #a3a39c;
+  --text-muted: #7f807a;
+  --text-faint: #555650;
+  --text-disabled: #50514d;
+  --on-surface: #e8e7e2;
 
   /* Accent — Sage Green */
   --accent: #a6b798;
   --accent-soft: rgba(166, 183, 152, 0.14);
 
   /* Scrollbars */
-  --scrollbar-thumb: #606c57;
-  --scrollbar-thumb-hover: #849475;
+  --scrollbar-thumb: #5d5f58;
+  --scrollbar-thumb-hover: #7b7e74;
 
   /* Semantic */
   --color-error: #f87171;
@@ -98,7 +98,7 @@
   --color-info: #60a5fa;
 
   /* Primary button */
-  --on-primary: #1b2118;
+  --on-primary: #20231e;
   --primary: #a6b798;
   --primary-hover: #b8c7ab;
   --primary-pressed: #91a482;
