@@ -221,12 +221,11 @@ function TransferListInner({ onPickFiles }: TransferListProps) {
           row.type === 'header' ? (
             <div
               key={row.key}
-              className={`flex items-center gap-3 px-7 pb-2 text-[11px] text-[var(--text-muted)] ${
+              className={`px-6 pb-2 text-[11px] text-[var(--text-muted)] ${
                 index === 0 ? 'pt-1' : 'pt-5'
               }`}
             >
               <span className="shrink-0 font-medium">{row.label}</span>
-              <span className="h-px flex-1 bg-[var(--border-subtle)]" />
             </div>
           ) : (
             <TransferItem

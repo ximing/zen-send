@@ -347,7 +347,7 @@ function TransferItemInner({ transfer, onPreview, onDownload, onDelete }: Transf
 
   return (
     <>
-      <article className="group relative mx-3 flex items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-3.5 transition-colors hover:bg-[var(--bg-surface)]/50">
+      <article className="group relative mx-3 flex items-center gap-2 rounded-[14px] px-3 py-3.5 transition-colors hover:bg-[var(--bg-surface)]/50">
         <button
           type="button"
           disabled={isUploading || isFailed}
