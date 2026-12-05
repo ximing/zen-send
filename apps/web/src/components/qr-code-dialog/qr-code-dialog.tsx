@@ -39,13 +39,13 @@ function QRCodeDialog({ url, open, onClose }: QRCodeDialogProps) {
   // 弹层若留在行内，fixed 逃不出该层叠上下文，会被后面的文件卡片盖住。
   return createPortal(
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-[300] flex items-center justify-center bg-black/50 p-4"
       onClick={handleBackdropClick}
       role="dialog"
       aria-modal="true"
       aria-label="二维码"
     >
-      <div className="bg-[var(--bg-elevated)] rounded-2xl shadow-xl max-w-sm w-full max-h-[calc(100dvh-2rem)] flex flex-col p-6">
+      <div className="bg-[var(--bg-elevated)] rounded-2xl shadow-xl max-w-sm w-full max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden p-6">
         <div className="flex items-center justify-between mb-5 shrink-0">
           <h3 className="text-lg font-medium text-[var(--text-primary)]">二维码</h3>
           <button
@@ -64,7 +64,7 @@ function QRCodeDialog({ url, open, onClose }: QRCodeDialogProps) {
           )}
         </div>
 
-        <div className="bg-[var(--bg-surface)] rounded-xl p-3 mb-4 overflow-y-auto min-h-0 overscroll-contain">
+        <div className="bg-[var(--bg-surface)] rounded-xl p-3 mb-4 min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <p className="text-xs text-[var(--text-muted)] break-all leading-relaxed">{url}</p>
         </div>
 

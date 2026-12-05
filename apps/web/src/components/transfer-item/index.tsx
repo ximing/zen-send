@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { prepare, layout } from '@chenglou/pretext';
 import { observer, useService } from '@rabjs/react';
 import {
@@ -60,68 +61,146 @@ interface MoreAction {
 
 function MoreMenu({ actions, label }: { actions: MoreAction[]; label: string }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [menuStyle, setMenuStyle] = useState<{ top: number; left: number } | null>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const updatePosition = useCallback(() => {
+    const button = buttonRef.current;
+    const menu = menuRef.current;
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    const menuWidth = menu?.offsetWidth ?? 160;
+    const menuHeight = menu?.offsetHeight ?? actions.length * 36 + 12;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < menuHeight + 8 && rect.top > spaceBelow;
+    const top = openUp ? Math.max(8, rect.top - menuHeight - 6) : rect.bottom + 6;
+    const left = Math.min(Math.max(8, rect.right - menuWidth), window.innerWidth - menuWidth - 8);
+    setMenuStyle({ top, left });
+  }, [actions.length]);
+
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    updatePosition();
+  }, [isOpen, updatePosition]);
 
   useEffect(() => {
     if (!isOpen) return;
 
     const handlePointerDown = (event: MouseEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setIsOpen(false);
+      const target = event.target as Node;
+      if (buttonRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setIsOpen(false);
     };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setIsOpen(false);
     };
+    const handleScroll = () => {
+      if (!buttonRef.current) {
+        setIsOpen(false);
+        return;
+      }
+      updatePosition();
+    };
 
     document.addEventListener('mousedown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', handleScroll, true);
     return () => {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', handleScroll, true);
     };
-  }, [isOpen]);
+  }, [isOpen, updatePosition]);
 
   return (
-    <div ref={menuRef} className="relative shrink-0">
+    <div className="relative shrink-0">
       <button
+        ref={buttonRef}
         type="button"
         className={iconButtonClass}
         aria-label={label}
         title={label}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        onClick={() => setIsOpen((open) => !open)}
+        onClick={() => {
+          if (isOpen) {
+            setIsOpen(false);
+            return;
+          }
+          updatePosition();
+          setIsOpen(true);
+        }}
       >
         <MoreHorizontal size={17} />
       </button>
 
-      {isOpen && (
-        <div
-          role="menu"
-          className="absolute right-0 top-[calc(100%+6px)] z-30 w-40 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-[0_16px_40px_-16px_rgba(0,0,0,0.3)]"
-        >
-          {actions.map((action) => (
-            <button
-              key={action.label}
-              type="button"
-              role="menuitem"
-              className={`flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-left text-xs transition-colors ${
-                action.danger
-                  ? 'text-[var(--color-error)] hover:bg-[var(--bg-elevated)]'
-                  : 'text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
-              }`}
-              onClick={() => {
-                setIsOpen(false);
-                action.onClick();
-              }}
-            >
-              {action.icon}
-              {action.label}
-            </button>
-          ))}
-        </div>
-      )}
+      {isOpen &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            style={{ top: menuStyle?.top ?? -9999, left: menuStyle?.left ?? 0 }}
+            className="fixed z-[220] w-40 rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-[0_16px_40px_-16px_rgba(0,0,0,0.3)]"
+          >
+            {actions.map((action) => (
+              <button
+                key={action.label}
+                type="button"
+                role="menuitem"
+                className={`flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-left text-xs transition-colors ${
+                  action.danger
+                    ? 'text-[var(--color-error)] hover:bg-[var(--bg-elevated)]'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+                }`}
+                onClick={() => {
+                  setIsOpen(false);
+                  action.onClick();
+                }}
+              >
+                {action.icon}
+                {action.label}
+              </button>
+            ))}
+          </div>,
+          document.body
+        )}
     </div>
   );
+}
+
+function copyText(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    return navigator.clipboard.writeText(text);
+  }
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.position = 'fixed';
+  textarea.style.opacity = '0';
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  const ok = document.execCommand('copy');
+  document.body.removeChild(textarea);
+  if (!ok) return Promise.reject(new Error('copy failed'));
+  return Promise.resolve();
+}
+
+function copyTextFromPromise(getText: () => Promise<string>): Promise<void> {
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    try {
+      const blobPromise = getText().then((text) => new Blob([text], { type: 'text/plain' }));
+      return navigator.clipboard
+        .write([new ClipboardItem({ 'text/plain': blobPromise })])
+        .catch(() => getText().then((text) => copyText(text)));
+    } catch {
+      return getText().then((text) => copyText(text));
+    }
+  }
+  return getText().then((text) => copyText(text));
 }
 
 interface TransferItemProps {
@@ -236,15 +315,13 @@ function TransferItemInner({ transfer, onPreview, onDownload, onDelete }: Transf
     }
   };
 
-  const handleCopyLink = async () => {
+  const handleCopyLink = () => {
     if (firstItem?.storageType !== 's3') return;
-    try {
-      const { url } = await apiService.getTransferExternalLink(transfer.id);
-      await navigator.clipboard.writeText(url);
-      toastService.show('链接已复制', 'success');
-    } catch {
-      toastService.show('复制链接失败', 'error');
-    }
+    copyTextFromPromise(() =>
+      apiService.getTransferExternalLink(transfer.id).then((result) => result.url)
+    )
+      .then(() => toastService.show('链接已复制', 'success'))
+      .catch(() => toastService.show('复制链接失败', 'error'));
   };
 
   const handleQrCode = async () => {

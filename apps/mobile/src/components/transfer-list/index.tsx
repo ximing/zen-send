@@ -21,6 +21,7 @@ function TransferListInner({ onItemPress, onDownload }: TransferListProps) {
   const [atBottom, setAtBottom] = useState(true);
   const [newTransferCount, setNewTransferCount] = useState(0);
   const prevLengthRef = useRef(homeService.transfers.length);
+  const allowOlderRef = useRef(false);
 
   // Track new transfers arriving while not at bottom
   useEffect(() => {
@@ -39,13 +40,21 @@ function TransferListInner({ onItemPress, onDownload }: TransferListProps) {
     />
   );
 
-  // In inverted mode, ListFooterComponent renders at visual top (for older data loading)
-  const renderFooter = () => {
-    if (!homeService.loadingMore) return null;
+  const renderHeader = () => {
+    if (!homeService.hasMore) return null;
     return (
-      <View style={styles.footer}>
-        <ActivityIndicator color={colors.textSecondary} />
-      </View>
+      <TouchableOpacity
+        style={styles.footer}
+        onPress={() => homeService.loadOlder()}
+        disabled={homeService.loadingMore}
+        activeOpacity={0.7}
+      >
+        {homeService.loadingMore ? (
+          <ActivityIndicator color={colors.textSecondary} />
+        ) : (
+          <Text style={[styles.loadMoreText, { color: colors.textSecondary }]}>加载更多</Text>
+        )}
+      </TouchableOpacity>
     );
   };
 
@@ -62,8 +71,7 @@ function TransferListInner({ onItemPress, onDownload }: TransferListProps) {
   );
 
   const scrollToBottom = useCallback(() => {
-    // In inverted mode, offset 0 = bottom
-    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    listRef.current?.scrollToEnd({ animated: true });
     setNewTransferCount(0);
   }, []);
 
@@ -83,20 +91,25 @@ function TransferListInner({ onItemPress, onDownload }: TransferListProps) {
         renderItem={renderItem}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
-        inverted
-        ListFooterComponent={renderFooter}
+        ListHeaderComponent={renderHeader}
         ListEmptyComponent={renderEmpty}
-        onStartReached={() => homeService.loadOlder()}
+        onStartReached={() => {
+          if (!allowOlderRef.current) return;
+          homeService.loadOlder();
+        }}
         onStartReachedThreshold={0.1}
         maintainVisibleContentPosition={{
           autoscrollToBottomThreshold: 0.2,
           startRenderingFromBottom: true,
         }}
         onScroll={(e) => {
-          // In inverted mode, contentOffset.y close to 0 means at bottom
-          const offsetY = e.nativeEvent.contentOffset.y;
-          setAtBottom(offsetY < 50);
-          if (offsetY < 50) setNewTransferCount(0);
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+          const distanceFromBottom =
+            contentSize.height - layoutMeasurement.height - contentOffset.y;
+          const nearBottom = distanceFromBottom < 80;
+          setAtBottom(nearBottom);
+          if (nearBottom) setNewTransferCount(0);
+          if (nearBottom || contentOffset.y > 24) allowOlderRef.current = true;
         }}
       />
 
@@ -115,7 +128,10 @@ function TransferListInner({ onItemPress, onDownload }: TransferListProps) {
       {/* Scroll to bottom button */}
       {!atBottom && newTransferCount === 0 && (
         <TouchableOpacity
-          style={[styles.scrollToBottom, { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle }]}
+          style={[
+            styles.scrollToBottom,
+            { backgroundColor: colors.bgSurface, borderColor: colors.borderSubtle },
+          ]}
           onPress={scrollToBottom}
           activeOpacity={0.7}
         >
@@ -154,6 +170,9 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 14,
+  },
+  loadMoreText: {
+    fontSize: 13,
   },
   banner: {
     position: 'absolute',

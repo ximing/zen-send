@@ -1,5 +1,5 @@
 // NOTE: Do NOT import 'reflect-metadata' here - only in app.ts/index.ts
-import { eq, and, or, desc, asc, lt, sql } from 'drizzle-orm';
+import { eq, and, or, desc, lt, sql } from 'drizzle-orm';
 import { Service } from 'typedi';
 import { DbService } from './db.service.js';
 import { S3Service } from './s3.service.js';
@@ -273,9 +273,11 @@ export class TransferService {
   }> {
     const fetchLimit = limit + 1;
 
+    // Always take the newest window, then flip to oldest-first.
+    // ORDER BY createdAt ASC LIMIT returns the earliest rows in the table,
+    // skipping the page directly before the cursor.
     let results;
     if (beforeCreatedAt !== undefined && beforeId !== undefined) {
-      // Load older data using composite cursor
       results = await this.db
         .select()
         .from(transferSessions)
@@ -291,23 +293,22 @@ export class TransferService {
             )
           )
         )
-        .orderBy(asc(transferSessions.createdAt), asc(transferSessions.id))
+        .orderBy(desc(transferSessions.createdAt), desc(transferSessions.id))
         .limit(fetchLimit);
     } else {
-      // Initial load: get latest page in DESC, then reverse to ASC
       results = await this.db
         .select()
         .from(transferSessions)
         .where(eq(transferSessions.userId, userId))
         .orderBy(desc(transferSessions.createdAt), desc(transferSessions.id))
         .limit(fetchLimit);
-      results.reverse();
     }
 
     const hasMore = results.length > limit;
     if (hasMore) {
       results = results.slice(0, limit);
     }
+    results.reverse();
 
     // Fetch items for each transfer
     const transfersWithItems = await Promise.all(
