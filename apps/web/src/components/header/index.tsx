@@ -16,7 +16,7 @@ function HeaderInner({ onMenuPress, onSearchPress, onDownloadPress }: HeaderProp
   const pageTitle = location.pathname === '/search' ? '搜索' : '文件传输';
 
   return (
-    <header className="relative flex h-16 shrink-0 items-center justify-between bg-[var(--bg-surface)] px-4">
+    <header className="relative flex h-16 shrink-0 items-center justify-between border-b border-[var(--border-subtle)]/70 bg-[var(--bg-surface)] px-4">
       <div className="flex items-center gap-2">
         {onMenuPress ? (
           <button

@@ -2,6 +2,7 @@ import { Service } from '@rabjs/react';
 import { AuthService } from '../../services/auth.service';
 import { ApiService } from '../../services/api.service';
 import { SocketService } from '../../services/socket.service';
+import { mergeRefreshedTransfers, upsertTransferSession } from './transfer-state';
 import type { TransferSession } from '@zen-send/shared';
 
 export type TransferFilter = 'all' | 'file' | 'text';
@@ -34,6 +35,7 @@ export class HomeService extends Service {
   previewTransfer: TransferSession | null = null;
   deleteConfirmId: string | null = null;
   hasMore = true;
+  localSendVersion = 0;
   private _fileData = new Map<
     string,
     { name: string; size: number; type?: string; data?: ArrayBuffer }
@@ -112,9 +114,21 @@ export class HomeService extends Service {
     }
   }
 
-  addTransfer(session: TransferSession) {
-    if (this.transfers.some((t) => t.id === session.id)) return;
-    this.transfers = [...this.transfers, session];
+  addTransfer(session: TransferSession): boolean {
+    const { transfers, isNew } = upsertTransferSession(this.transfers, session);
+    this.transfers = transfers;
+    return isNew;
+  }
+
+  private getActiveUploadIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const file of this.uploadingFiles) {
+      if (file.status === 'pending' || file.status === 'uploading' || file.status === 'failed') {
+        ids.add(file.id);
+        if (file.sessionId) ids.add(file.sessionId);
+      }
+    }
+    return ids;
   }
 
   async loadTransfers(limit = 50) {
@@ -125,12 +139,43 @@ export class HomeService extends Service {
         transfers: TransferSession[];
         hasMore: boolean;
       }>(`/api/transfers?limit=${limit}`);
-      this.transfers = result.transfers || [];
+      const fetched = result.transfers || [];
+      const activeIds = this.getActiveUploadIds();
+      if (activeIds.size > 0) {
+        const fetchedIds = new Set(fetched.map((item) => item.id));
+        const activeLocal = this.transfers.filter(
+          (item) => activeIds.has(item.id) && !fetchedIds.has(item.id)
+        );
+        this.transfers = [...fetched, ...activeLocal];
+      } else {
+        this.transfers = fetched;
+      }
       this.hasMore = result.hasMore;
     } catch (e) {
       this.error = e instanceof Error ? e.message : 'Failed to load transfers';
     } finally {
       this.isLoading = false;
+    }
+  }
+
+  async refreshTransfers(limit = 50) {
+    try {
+      const result = await this.apiService.get<{
+        transfers: TransferSession[];
+        hasMore: boolean;
+      }>(`/api/transfers?limit=${limit}`);
+      const fetched = result.transfers || [];
+      this.transfers = mergeRefreshedTransfers(
+        this.transfers,
+        fetched,
+        this.getActiveUploadIds(),
+        result.hasMore
+      );
+      if (this.transfers.length <= fetched.length) {
+        this.hasMore = result.hasMore;
+      }
+    } catch {
+      // Silent background refresh should not disrupt the current view.
     }
   }
 
@@ -157,6 +202,11 @@ export class HomeService extends Service {
 
   async sendFiles(files: { name: string; size: number; type?: string; data?: ArrayBuffer }[]) {
     if (files.length === 0) return;
+
+    if (this.filter === 'text') {
+      this.filter = 'all';
+    }
+    this.localSendVersion += 1;
 
     for (const file of files) {
       const uploadId = `upload-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -278,7 +328,9 @@ export class HomeService extends Service {
           eta: 0,
           uploadedBytes: file.size,
         });
-        // Socket transfer:new will deliver the full session; addTransfer dedup handles it
+        if (!this.socketService.isConnected) {
+          void this.refreshTransfers();
+        }
       } else {
         const chunkCount = Math.ceil(file.size / CHUNK_SIZE);
         const { sessionId, presignedUrls } = await this.apiService.post<{
@@ -326,11 +378,14 @@ export class HomeService extends Service {
         this.updateUploadStatus(uploadId, {
           status: 'completed',
           progress: 100,
+          sessionId,
           speed: 0,
           eta: 0,
           uploadedBytes: file.size,
         });
-        // Socket transfer:new will deliver the full session; addTransfer dedup handles it
+        if (!this.socketService.isConnected) {
+          void this.refreshTransfers();
+        }
       }
     } catch (error) {
       this.updateUploadStatus(uploadId, {
@@ -352,19 +407,30 @@ export class HomeService extends Service {
 
   private updateUploadStatus(uploadId: string, updates: Partial<UploadingFile>) {
     const prev = this.uploadingFiles.find((f) => f.id === uploadId);
+    const effectiveSessionId = updates.sessionId ?? prev?.sessionId;
     this.uploadingFiles = this.uploadingFiles.map((f) =>
       f.id === uploadId ? { ...f, ...updates } : f
     );
 
     if (updates.sessionId) {
-      this.transfers = this.transfers.map((t) =>
-        t.id === uploadId || t.id === prev?.sessionId ? { ...t, id: updates.sessionId! } : t
+      const hasServerSession = this.transfers.some(
+        (t) => t.id === updates.sessionId && t.id !== uploadId && t.id !== prev?.sessionId
       );
+      if (hasServerSession) {
+        // Socket `transfer:new` arrived before the HTTP response; drop the temporary placeholder.
+        this.transfers = this.transfers.filter(
+          (t) => t.id !== uploadId && t.id !== prev?.sessionId
+        );
+      } else {
+        this.transfers = this.transfers.map((t) =>
+          t.id === uploadId || t.id === prev?.sessionId ? { ...t, id: updates.sessionId! } : t
+        );
+      }
     }
 
-    if (updates.status === 'completed' && updates.sessionId) {
+    if (updates.status === 'completed' && effectiveSessionId) {
       this.transfers = this.transfers.map((t) =>
-        t.id === updates.sessionId ? { ...t, status: 'completed' } : t
+        t.id === effectiveSessionId ? { ...t, status: 'completed' } : t
       );
       setTimeout(() => this.removeUpload(uploadId), 2000);
     }
@@ -440,16 +506,59 @@ export class HomeService extends Service {
 
   async sendText(content: string) {
     const sourceDeviceId = 'web-device';
+    const totalSize = new TextEncoder().encode(content).length;
     try {
-      await this.apiService.post('/api/transfers/init', {
+      if (this.filter === 'file') {
+        this.filter = 'all';
+      }
+      const result = await this.apiService.post<{ sessionId?: string }>('/api/transfers/init', {
         sourceDeviceId,
         type: 'text',
         fileName: 'text.txt',
         contentType: 'text/plain',
-        totalSize: new TextEncoder().encode(content).length,
+        totalSize,
         content,
       });
-      // No loadTransfers() — Socket transfer:new will deliver the session incrementally
+      this.localSendVersion += 1;
+
+      // Insert optimistically if the socket event hasn't delivered the session yet;
+      // when `transfer:new` arrives, `addTransfer` replaces it by `sessionId` with zero duplicates.
+      const sessionId = result?.sessionId;
+      if (sessionId && !this.transfers.some((t) => t.id === sessionId)) {
+        const now = Math.floor(Date.now() / 1000);
+        this.addTransfer({
+          id: sessionId,
+          userId: this.authService.user?.id || '',
+          sourceDeviceId,
+          targetDeviceId: null,
+          status: 'completed',
+          s3Bucket: '',
+          s3Key: '',
+          originalFileName: 'text.txt',
+          totalSize,
+          chunkCount: 0,
+          receivedChunks: 0,
+          contentType: 'text/plain',
+          ttlExpiresAt: 0,
+          createdAt: now,
+          items: [
+            {
+              id: `optimistic-text-${sessionId}`,
+              sessionId,
+              type: 'text',
+              name: 'text.txt',
+              mimeType: 'text/plain',
+              size: totalSize,
+              content,
+              thumbnailKey: undefined,
+              storageType: 'db',
+              createdAt: now,
+            },
+          ],
+        });
+      } else if (!sessionId) {
+        void this.refreshTransfers();
+      }
     } catch (e) {
       throw new Error(e instanceof Error ? e.message : 'Failed to send text');
     }

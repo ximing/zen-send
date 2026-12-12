@@ -6,6 +6,7 @@
   };
 
   const fileDropListeners = new Set();
+  const fileDragStateListeners = new Set();
 
   function invoke(cmd, args) {
     const internals = window.__TAURI_INTERNALS__;
@@ -19,6 +20,16 @@
     for (const callback of fileDropListeners) {
       try {
         callback(paths);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  };
+
+  window.__zenEmitFileDragState = (dragging) => {
+    for (const callback of fileDragStateListeners) {
+      try {
+        callback(Boolean(dragging));
       } catch (error) {
         console.error(error);
       }
@@ -52,6 +63,12 @@
     },
     removeFileDropListener: (callback) => {
       fileDropListeners.delete(callback);
+    },
+    onFileDragState: (callback) => {
+      fileDragStateListeners.add(callback);
+    },
+    removeFileDragStateListener: (callback) => {
+      fileDragStateListeners.delete(callback);
     },
   };
 })();

@@ -3,7 +3,7 @@ import NavContent from '../nav-content';
 
 function SidebarInner() {
   return (
-    <aside className="h-full w-[248px] shrink-0 bg-[var(--bg-sidebar)]">
+    <aside className="h-full w-[248px] shrink-0 border-r border-[var(--border-subtle)]/70 bg-[var(--bg-sidebar)]">
       <NavContent />
     </aside>
   );

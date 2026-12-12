@@ -25,8 +25,8 @@ import type { TransferSession } from '@zen-send/shared';
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024).toFixed(1)} MB`;
-  return `${(bytes / 1024).toFixed(1)} GB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
 function formatBytePair(uploaded: number, total: number): string {
@@ -342,7 +342,7 @@ function TransferItemInner({ transfer, onPreview, onDownload, onDelete }: Transf
   if (isText) {
     return (
       <>
-        <article className="group relative mx-3 mb-2 rounded-[14px] border border-transparent bg-[var(--bg-surface)]/55 px-4 py-3.5 transition-[background-color,border-color] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)]">
+        <article className="group relative mx-3 mb-2 rounded-[14px] border border-[var(--border-subtle)]/55 bg-[var(--bg-surface)]/70 px-4 py-3.5 transition-[background-color,border-color,box-shadow] hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] hover:shadow-[0_4px_18px_-14px_rgba(44,44,44,0.22)]">
           <button
             type="button"
             onClick={() => onPreview(transfer)}
@@ -406,9 +406,9 @@ function TransferItemInner({ transfer, onPreview, onDownload, onDelete }: Transf
   }
 
   const thumbnail = (
-    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[13px] bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
+    <div className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-[13px] border border-[var(--border-subtle)]/50 bg-[var(--bg-elevated)] text-[var(--text-secondary)]">
       {isImage && thumbnailUrl ? (
-        <img src={thumbnailUrl} alt="" className="h-full w-full object-cover" />
+        <img src={thumbnailUrl} alt="" draggable={false} className="h-full w-full object-cover" />
       ) : isImage ? (
         <Image size={21} strokeWidth={1.7} />
       ) : (
@@ -424,7 +424,7 @@ function TransferItemInner({ transfer, onPreview, onDownload, onDelete }: Transf
 
   return (
     <>
-      <article className="group relative mx-3 flex items-center gap-2 rounded-[14px] px-3 py-3.5 transition-colors hover:bg-[var(--bg-surface)]/50">
+      <article className="group relative mx-3 mb-1.5 flex items-center gap-2 rounded-[14px] border border-transparent bg-[var(--bg-surface)]/40 px-3 py-3 transition-[background-color,border-color,box-shadow] hover:border-[var(--border-subtle)]/80 hover:bg-[var(--bg-surface)] hover:shadow-[0_4px_18px_-14px_rgba(44,44,44,0.2)]">
         <button
           type="button"
           disabled={isUploading || isFailed}

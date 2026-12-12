@@ -9,6 +9,7 @@ export interface ZenBridgeFile {
 
 export interface ZenBridge {
   isElectron: boolean;
+  isDesktop?: boolean;
   platform?: string;
   getVersion?: () => string;
 
@@ -25,6 +26,10 @@ export interface ZenBridge {
 
   readFile?: (path: string) => Promise<ArrayBuffer>;
   writeFile?: (path: string, data: ArrayBuffer) => Promise<void>;
+  onFileDrop?: (callback: (paths: string[]) => void) => void;
+  removeFileDropListener?: (callback: (paths: string[]) => void) => void;
+  onFileDragState?: (callback: (dragging: boolean) => void) => void;
+  removeFileDragStateListener?: (callback: (dragging: boolean) => void) => void;
 
   // Server configuration (Electron only)
   getServerUrl?: () => string;

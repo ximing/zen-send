@@ -147,79 +147,82 @@ function NavContentInner({ onNavigate }: NavContentProps) {
             <Plus size={17} />
           </button>
         </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            noteSearch.openPalette();
-            onNavigate?.();
-          }}
-          className="mt-2 flex h-9 w-full items-center gap-2 rounded-[9px] bg-[var(--bg-surface)]/65 px-3 text-[13px] text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-secondary)]"
-        >
-          <Search size={14} className="shrink-0" />
-          <span className="flex-1 truncate text-left">搜索笔记</span>
-          <kbd className="inline-flex h-[19px] items-center rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 font-sans text-[10px] font-medium leading-none text-[var(--text-muted)]">
-            {searchShortcutLabel()}
-          </kbd>
-        </button>
       </div>
 
       {noteService.noteListExpanded ? (
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
-          <div className="ml-[18px] border-l border-[var(--border-subtle)] pl-2">
-            {noteService.notes.length === 0 && (
-              <p className="px-3 py-2 text-xs leading-5 text-[var(--text-muted)]">
-                还没有笔记，点击上方 + 创建
-              </p>
-            )}
-            {noteService.notes.map((note) => {
-              const isCurrent = location.pathname === `/notes/${note.id}`;
-              return (
-                <div
-                  key={note.id}
-                  className={`group relative flex h-9 items-center rounded-lg transition-colors ${
-                    isCurrent ? 'bg-[var(--bg-surface)]' : 'hover:bg-[var(--bg-surface)]/65'
-                  }`}
-                >
-                  {isCurrent && (
-                    <span className="absolute -left-[9px] top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[var(--accent)]" />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigate(`/notes/${note.id}`);
-                      onNavigate?.();
-                    }}
-                    aria-current={isCurrent ? 'page' : undefined}
-                    className={`h-full min-w-0 flex-1 truncate px-2.5 text-left text-[13px] ${
-                      isCurrent
-                        ? 'font-medium text-[var(--text-primary)]'
-                        : 'text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="shrink-0 px-3 pb-2">
+            <button
+              type="button"
+              onClick={() => {
+                noteSearch.openPalette();
+                onNavigate?.();
+              }}
+              className="flex h-9 w-full items-center gap-2 rounded-[9px] border border-[var(--border-subtle)]/75 bg-[var(--bg-surface)]/75 px-3 text-[13px] text-[var(--text-muted)] transition-colors hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-secondary)]"
+            >
+              <Search size={14} className="shrink-0" />
+              <span className="flex-1 truncate text-left">搜索笔记</span>
+              <kbd className="inline-flex h-[19px] items-center rounded-[5px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-1.5 font-sans text-[10px] font-medium leading-none text-[var(--text-muted)]">
+                {searchShortcutLabel()}
+              </kbd>
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+            <div className="ml-[18px] border-l border-[var(--border-subtle)] pl-2">
+              {noteService.notes.length === 0 && (
+                <p className="px-3 py-2 text-xs leading-5 text-[var(--text-muted)]">
+                  还没有笔记，点击上方 + 创建
+                </p>
+              )}
+              {noteService.notes.map((note) => {
+                const isCurrent = location.pathname === `/notes/${note.id}`;
+                return (
+                  <div
+                    key={note.id}
+                    className={`group relative mb-0.5 flex h-9 items-center rounded-lg transition-colors ${
+                      isCurrent ? 'bg-[var(--bg-surface)]' : 'hover:bg-[var(--bg-surface)]/65'
                     }`}
-                    title={note.title}
                   >
-                    {note.title}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const confirmed = await toastService.confirm('确定删除该笔记？');
-                      if (confirmed) {
-                        await noteService.deleteNote(note.id);
-                        if (location.pathname === `/notes/${note.id}`) {
-                          navigate('/notes');
+                    {isCurrent && (
+                      <span className="absolute -left-[9px] top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-[var(--accent)]" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigate(`/notes/${note.id}`);
+                        onNavigate?.();
+                      }}
+                      aria-current={isCurrent ? 'page' : undefined}
+                      className={`h-full min-w-0 flex-1 truncate px-2.5 text-left text-[13px] ${
+                        isCurrent
+                          ? 'font-medium text-[var(--text-primary)]'
+                          : 'text-[var(--text-secondary)] group-hover:text-[var(--text-primary)]'
+                      }`}
+                      title={note.title}
+                    >
+                      {note.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const confirmed = await toastService.confirm('确定删除该笔记？');
+                        if (confirmed) {
+                          await noteService.deleteNote(note.id);
+                          if (location.pathname === `/notes/${note.id}`) {
+                            navigate('/notes');
+                          }
                         }
-                      }
-                    }}
-                    className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-elevated)] hover:text-[var(--color-error)] focus:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
-                    aria-label={`删除笔记 ${note.title}`}
-                    title="删除笔记"
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-              );
-            })}
+                      }}
+                      className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] opacity-0 transition-opacity hover:bg-[var(--bg-elevated)] hover:text-[var(--color-error)] focus:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
+                      aria-label={`删除笔记 ${note.title}`}
+                      title="删除笔记"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       ) : (
@@ -227,7 +230,7 @@ function NavContentInner({ onNavigate }: NavContentProps) {
       )}
 
       <div className="shrink-0 p-3 pt-2">
-        <div className="rounded-[14px] bg-[var(--bg-surface)] p-2 shadow-[0_1px_2px_rgba(44,44,44,0.04)]">
+        <div className="rounded-[14px] border border-[var(--border-subtle)]/70 bg-[var(--bg-surface)] p-2 shadow-[0_1px_2px_rgba(44,44,44,0.04)]">
           <div className="flex min-w-0 items-center gap-3 px-2 py-2">
             {user?.avatarUrl ? (
               <img
@@ -284,7 +287,7 @@ function NavContentInner({ onNavigate }: NavContentProps) {
             <button
               type="button"
               onClick={handleLogout}
-              className="flex h-12 flex-col items-center justify-center gap-1 rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--color-error)]"
+              className="flex h-12 flex-col items-center justify-center gap-1 rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[color-mix(in_srgb,var(--color-error)_10%,transparent)] hover:text-[var(--color-error)]"
             >
               <LogOut size={17} />
               <span className="text-[11px]">退出</span>

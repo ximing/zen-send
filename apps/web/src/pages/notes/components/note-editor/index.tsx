@@ -8,7 +8,7 @@ import { NoteService } from '../../../../services/note.service';
 import { NoteSearchService } from '../../../../services/note-search.service';
 import { NoteCollabService } from '../../../../services/note-collab.service';
 import { revealMatch } from './jump-to-match';
-import { hasLocalContentEdit } from './title-save';
+import { hasLocalContentEdit, resolveAutoTitle } from './title-save';
 import { AuthService } from '../../../../services/auth.service';
 import { ToastService } from '../../../../components/toast/toast.service';
 import { useTheme } from '../../../../theme/theme-provider';
@@ -65,6 +65,11 @@ function NoteEditorInner() {
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    setIsEditingTitle(false);
+    setLangDropdownOpen(false);
+  }, [noteService.currentNoteId]);
+
+  useEffect(() => {
     if (!editorRef.current || !noteService.currentNote) return;
 
     const noteId = noteService.currentNote.id;
@@ -85,16 +90,20 @@ function NoteEditorInner() {
       titleSaveTimeout = null;
 
       // A local edit made before the initial sync is already persisted by Yjs.
-      // Do not derive a title from a partially initialized document.
-      if (!sessionSynced || !titleSaveView || !noteService.shouldAutoExtractTitle(noteId)) return;
+      // Only name untitled notes; never overwrite an existing custom title on edit or switch.
+      if (!sessionSynced || !titleSaveView) return;
       const docText = titleSaveView.state.doc.toString();
-      const title = noteService.extractTitleFromContent(docText);
       const currentTitle =
         noteService.currentNote?.id === noteId
           ? noteService.currentNote.title
           : noteService.notes.find((note) => note.id === noteId)?.title;
-      if (currentTitle == null || title === currentTitle) return;
-      noteService.saveTitle(noteId, title);
+      const nextTitle = resolveAutoTitle({
+        currentTitle,
+        docText,
+        isManuallyEdited: !noteService.shouldAutoExtractTitle(noteId),
+      });
+      if (!nextTitle) return;
+      noteService.saveTitle(noteId, nextTitle);
     };
     noteService._saveNowFn = flushTitleSave;
 
@@ -173,11 +182,10 @@ function NoteEditorInner() {
               }
             }
           }
-          // Yjs 负责内容持久化；只有真实本地编辑才需要重新提取标题。
-          // 初始化或远端 sync 也会 docChanged，但不能因此保存标题。
+          // Yjs 负责内容持久化；只有同步完成后的真实本地编辑，且笔记仍是默认标题时才提取标题。
           if (update.docChanged) {
             maybeReveal(update.view);
-            if (!hasLocalContentEdit(update.transactions)) return;
+            if (!sessionSynced || !hasLocalContentEdit(update.transactions)) return;
             titleSaveView = update.view;
             if (titleSaveTimeout) clearTimeout(titleSaveTimeout);
             titleSaveTimeout = setTimeout(() => flushTitleSave(), 2000);
@@ -354,22 +362,19 @@ function NoteEditorInner() {
             : '正在重新连接...'}
         </div>
       )}
-      <div
-        className="note-toolbar h-14 flex items-center justify-between px-4 py-2"
-        style={{
-          background: 'var(--bg-surface)',
-        }}
-      >
-        <div className="flex items-center gap-2">
+      <div className="note-toolbar flex h-16 shrink-0 items-center justify-between border-b border-[var(--border-subtle)]/70 bg-[var(--bg-surface)] px-4">
+        <div className="flex min-w-0 items-center gap-2">
           {!isWide && (
-            <button onClick={() => navigate('/notes')} style={{ color: 'var(--text-secondary)' }}>
-              <ChevronLeft size={16} />
+            <button
+              type="button"
+              onClick={() => navigate('/notes')}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+              aria-label="返回笔记列表"
+            >
+              <ChevronLeft size={17} />
             </button>
           )}
-          <span
-            className="text-xs flex items-center gap-1.5"
-            style={{ color: 'var(--text-secondary)' }}
-          >
+          <div className="flex min-w-0 items-center gap-2">
             {isEditingTitle ? (
               <input
                 ref={titleInputRef}
@@ -380,29 +385,29 @@ function NoteEditorInner() {
                   if (e.key === 'Enter') commitTitle();
                   if (e.key === 'Escape') setIsEditingTitle(false);
                 }}
-                className="text-xs bg-transparent outline-none border-b"
+                className="border-b border-[var(--accent)] bg-transparent text-sm font-medium text-[var(--text-primary)] outline-none"
                 style={{
-                  color: 'var(--text-primary)',
-                  borderColor: 'var(--accent)',
-                  width: Math.max(80, editTitle.length * 8),
+                  width: Math.max(96, editTitle.length * 11),
                 }}
               />
             ) : (
               <span
                 onDoubleClick={startEditingTitle}
                 title="双击重命名"
-                className="cursor-pointer hover:underline underline-offset-2 decoration-[var(--border-subtle)]"
+                className="cursor-pointer truncate text-sm font-medium text-[var(--text-primary)] decoration-[var(--border-subtle)] underline-offset-4 hover:underline"
               >
                 {noteService.currentNote?.title}
               </span>
             )}
-            · {blockCount} 个块
-          </span>
+            <span className="shrink-0 rounded-full bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] tabular-nums text-[var(--text-secondary)]">
+              {blockCount} 个块
+            </span>
+          </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2">
           {/* 在线协作者头像堆叠 */}
           {noteCollabService.collaborators.length > 0 && (
-            <div className="flex items-center" style={{ marginRight: -4 }}>
+            <div className="mr-1 flex items-center">
               {noteCollabService.collaborators.slice(0, 5).map((collab) => (
                 <div
                   key={collab.clientId}
@@ -438,60 +443,39 @@ function NoteEditorInner() {
               )}
             </div>
           )}
+          {saveStatusText && (
+            <span className="mr-1 text-xs text-[var(--text-muted)]">{saveStatusText}</span>
+          )}
           <button
+            type="button"
             onClick={() => setShareDialogOpen(true)}
-            className="rounded px-2 py-1 flex items-center"
-            style={{
-              color: 'var(--text-secondary)',
-              border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-primary)',
-            }}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-primary)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             title="分享笔记"
+            aria-label="分享笔记"
           >
-            <Share2 size={13} />
+            <Share2 size={14} />
           </button>
           <div className="lang-dropdown-container relative">
             <button
+              type="button"
               onClick={() => setLangDropdownOpen((prev) => !prev)}
-              className="flex items-center gap-1 rounded px-2 py-1 text-xs"
-              style={{
-                color: 'var(--accent)',
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-primary)',
-              }}
+              className="flex h-8 items-center gap-1 rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2.5 text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--bg-elevated)]"
             >
               {displayLanguage}
               <ChevronDown size={12} />
             </button>
             {langDropdownOpen && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '100%',
-                  right: 0,
-                  zIndex: 1000,
-                  background: 'var(--bg-surface)',
-                  border: '1px solid var(--border-subtle)',
-                  borderRadius: '6px',
-                  boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
-                  padding: '4px',
-                  maxHeight: '200px',
-                  overflowY: 'auto',
-                  minWidth: '120px',
-                }}
-              >
+              <div className="absolute right-0 top-full z-[1000] mt-1.5 max-h-[220px] min-w-[136px] overflow-y-auto rounded-[12px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1.5 shadow-[0_16px_40px_-16px_rgba(0,0,0,0.28)]">
                 {languages.map((lang) => (
                   <button
                     key={lang.token}
+                    type="button"
                     onClick={() => handleLanguageSelect(lang.token)}
-                    className="lang-dropdown-item block w-full text-left px-3 py-1.5 text-xs rounded"
-                    style={{
-                      color:
-                        activeBlock?.language === lang.token
-                          ? 'var(--accent)'
-                          : 'var(--text-primary)',
-                      fontWeight: activeBlock?.language === lang.token ? 600 : 400,
-                    }}
+                    className={`lang-dropdown-item block w-full rounded-[8px] px-3 py-1.5 text-left text-xs transition-colors ${
+                      activeBlock?.language === lang.token
+                        ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                        : 'text-[var(--text-primary)]'
+                    }`}
                   >
                     {lang.name}
                   </button>
@@ -499,11 +483,6 @@ function NoteEditorInner() {
               </div>
             )}
           </div>
-          {saveStatusText && (
-            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              {saveStatusText}
-            </span>
-          )}
         </div>
       </div>
       <div ref={editorRef} className="flex-1 overflow-hidden" />

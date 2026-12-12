@@ -55,13 +55,13 @@ function TransferListInner({ onPickFiles }: TransferListProps) {
 
   useEffect(() => {
     const handleTransferNew = (data: unknown) => {
-      const payload = data as { session: TransferSession };
-      const session = payload.session;
+      const payload = data as { session?: TransferSession };
+      const session = payload?.session;
       if (!session) return;
 
-      homeService.addTransfer(session);
+      const isNew = homeService.addTransfer(session);
 
-      if (!atTopRef.current) {
+      if (isNew && !atTopRef.current) {
         setNewTransferCount((count) => count + 1);
       }
     };
@@ -71,14 +71,34 @@ function TransferListInner({ onPickFiles }: TransferListProps) {
       homeService.markTransferComplete(sessionId);
     };
 
+    const handleSocketConnect = () => {
+      void homeService.refreshTransfers();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void homeService.refreshTransfers();
+      }
+    };
+
     socketService.onTransferNew(handleTransferNew);
     socketService.onTransferComplete(handleTransferComplete);
+    socketService.onConnect(handleSocketConnect);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       socketService.offTransferNew(handleTransferNew);
       socketService.offTransferComplete(handleTransferComplete);
+      socketService.offConnect(handleSocketConnect);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [socketService, homeService]);
+
+  useEffect(() => {
+    if (homeService.localSendVersion === 0) return;
+    vlistRef.current?.scrollToIndex(0, { smooth: true });
+    setNewTransferCount(0);
+  }, [homeService.localSendVersion]);
 
   const scrollToTop = useCallback(() => {
     vlistRef.current?.scrollToIndex(0, { smooth: true });

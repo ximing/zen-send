@@ -153,12 +153,24 @@ pub fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
         WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
             remember_window(&app_handle, &watched);
         }
+        WindowEvent::DragDrop(tauri::DragDropEvent::Enter { .. }) => {
+            let _ = watched.eval(
+                "window.__zenEmitFileDragState&&window.__zenEmitFileDragState(true)",
+            );
+        }
+        WindowEvent::DragDrop(tauri::DragDropEvent::Leave) => {
+            let _ = watched.eval(
+                "window.__zenEmitFileDragState&&window.__zenEmitFileDragState(false)",
+            );
+        }
         WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
-            let files: Vec<String> = paths
-                .iter()
-                .filter(|path| path.is_file())
-                .map(|path| path.display().to_string())
-                .collect();
+            let _ = watched.eval(
+                "window.__zenEmitFileDragState&&window.__zenEmitFileDragState(false)",
+            );
+            let mut files = Vec::new();
+            for path in paths {
+                collect_dropped_files(path, 0, &mut files);
+            }
             if files.is_empty() {
                 return;
             }
@@ -172,6 +184,28 @@ pub fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
     });
 
     Ok(())
+}
+
+fn collect_dropped_files(path: &std::path::Path, depth: usize, out: &mut Vec<String>) {
+    if depth > 10 {
+        return;
+    }
+    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        if name.starts_with('.') {
+            return;
+        }
+    }
+    if path.is_file() {
+        out.push(path.display().to_string());
+        return;
+    }
+    if path.is_dir() {
+        if let Ok(entries) = std::fs::read_dir(path) {
+            for entry in entries.flatten() {
+                collect_dropped_files(&entry.path(), depth + 1, out);
+            }
+        }
+    }
 }
 
 fn position_is_visible(app: &AppHandle, x: f64, y: f64) -> bool {

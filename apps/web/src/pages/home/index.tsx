@@ -5,17 +5,133 @@ import { HomeService } from './home.service';
 import { TextInputBar } from '../../components/text-input-bar';
 import FilterTabs from '../../components/filter-tabs';
 import TransferList from '../../components/transfer-list';
-import { getMimeTypeFromExtension } from '../../lib/zen-bridge';
+import { ToastService } from '../../components/toast/toast.service';
+import { getMimeTypeFromExtension, getZenBridge } from '../../lib/zen-bridge';
+import { hasDraggedFiles, readDroppedFiles, snapshotDroppedSources } from './drop-files';
 
 const HomeContent = observer(() => {
   const homeService = useService(HomeService);
+  const toastService = useService(ToastService);
   const [isDragging, setIsDragging] = useState(false);
-  const dragDepthRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     homeService.loadTransfers();
   }, [homeService]);
+
+  // Listen to native desktop (Tauri) file drop events when running inside the desktop shell.
+  useEffect(() => {
+    const bridge = getZenBridge();
+    if (!bridge.onFileDrop || !bridge.readFile) return;
+
+    const handleNativeFileDrop = async (paths: string[]) => {
+      setIsDragging(false);
+      if (!Array.isArray(paths) || paths.length === 0) return;
+
+      const files: { name: string; size: number; type?: string; data?: ArrayBuffer }[] = [];
+      let failedCount = 0;
+
+      for (const filePath of paths) {
+        const name = filePath.split(/[/\\]/).pop() || '';
+        if (!name || name.startsWith('.')) continue;
+
+        try {
+          const data = await bridge.readFile!(filePath);
+          files.push({
+            name,
+            size: data.byteLength,
+            type: getMimeTypeFromExtension(name),
+            data,
+          });
+        } catch (error) {
+          failedCount += 1;
+          console.error('Failed to read dropped file:', filePath, error);
+        }
+      }
+
+      if (files.length > 0) {
+        homeService.sendFiles(files);
+      } else if (failedCount > 0) {
+        toastService.show('读取拖入的文件失败，请重试', 'error');
+      }
+    };
+
+    const handleNativeDragState = (dragging: boolean) => {
+      setIsDragging(dragging);
+    };
+
+    bridge.onFileDrop(handleNativeFileDrop);
+    bridge.onFileDragState?.(handleNativeDragState);
+    return () => {
+      bridge.removeFileDropListener?.(handleNativeFileDrop);
+      bridge.removeFileDragStateListener?.(handleNativeDragState);
+    };
+  }, [homeService, toastService]);
+
+  // Handle HTML5 drag-and-drop at the window level while on the transfer page so
+  // virtualized list rows, images, buttons, text inputs, and headers never swallow drops.
+  useEffect(() => {
+    const handleWindowDragEnter = (event: DragEvent) => {
+      if (!hasDraggedFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      setIsDragging(true);
+    };
+
+    const handleWindowDragOver = (event: DragEvent) => {
+      if (!hasDraggedFiles(event.dataTransfer)) return;
+      event.preventDefault();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = 'copy';
+      }
+      setIsDragging(true);
+    };
+
+    const handleWindowDragLeave = (event: DragEvent) => {
+      if (event.relatedTarget === null) {
+        setIsDragging(false);
+      }
+    };
+
+    const handleWindowDrop = async (event: DragEvent) => {
+      if (!hasDraggedFiles(event.dataTransfer)) {
+        setIsDragging(false);
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      setIsDragging(false);
+
+      const snapshot = snapshotDroppedSources(event.dataTransfer);
+      try {
+        const files = await readDroppedFiles(snapshot, getMimeTypeFromExtension);
+        if (files.length > 0) {
+          homeService.sendFiles(files);
+        }
+      } catch (error) {
+        console.error('Failed to process dropped files:', error);
+        toastService.show('读取拖入的文件失败，请重试', 'error');
+      }
+    };
+
+    const resetDragging = () => setIsDragging(false);
+
+    window.addEventListener('dragenter', handleWindowDragEnter, true);
+    window.addEventListener('dragover', handleWindowDragOver, true);
+    window.addEventListener('dragleave', handleWindowDragLeave, true);
+    window.addEventListener('drop', handleWindowDrop, true);
+    window.addEventListener('dragend', resetDragging, true);
+    window.addEventListener('blur', resetDragging);
+
+    return () => {
+      window.removeEventListener('dragenter', handleWindowDragEnter, true);
+      window.removeEventListener('dragover', handleWindowDragOver, true);
+      window.removeEventListener('dragleave', handleWindowDragLeave, true);
+      window.removeEventListener('drop', handleWindowDrop, true);
+      window.removeEventListener('dragend', resetDragging, true);
+      window.removeEventListener('blur', resetDragging);
+    };
+  }, [homeService, toastService]);
 
   const openFilePicker = useCallback(() => {
     fileInputRef.current?.click();
@@ -43,90 +159,8 @@ const HomeContent = observer(() => {
     [homeService]
   );
 
-  const handleDragEnter = useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    dragDepthRef.current += 1;
-    setIsDragging(true);
-  }, []);
-
-  const handleDragOver = useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = 'copy';
-  }, []);
-
-  const handleDragLeave = useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
-    if (dragDepthRef.current === 0) setIsDragging(false);
-  }, []);
-
-  const handleDrop = useCallback(
-    async (event: React.DragEvent) => {
-      event.preventDefault();
-      event.stopPropagation();
-      dragDepthRef.current = 0;
-      setIsDragging(false);
-
-      const files: { name: string; size: number; type?: string; data?: ArrayBuffer }[] = [];
-      const items = event.dataTransfer.items;
-      const MAX_DEPTH = 10;
-
-      const processEntry = async (entry: FileSystemEntry, depth: number): Promise<void> => {
-        if (depth > MAX_DEPTH) return;
-
-        if (entry.isFile) {
-          const fileEntry = entry as FileSystemFileEntry;
-          const file = await new Promise<File>((resolve, reject) => {
-            fileEntry.file(resolve, reject);
-          });
-
-          if (file.name.startsWith('.')) return;
-
-          const buffer = await file.arrayBuffer();
-          const type = file.type || getMimeTypeFromExtension(file.name);
-          files.push({ name: file.name, size: file.size, type, data: buffer });
-        } else if (entry.isDirectory) {
-          const dirEntry = entry as FileSystemDirectoryEntry;
-          const reader = dirEntry.createReader();
-          const entries = await new Promise<FileSystemEntry[]>((resolve, reject) => {
-            reader.readEntries(resolve, reject);
-          });
-          for (const childEntry of entries) {
-            await processEntry(childEntry, depth + 1);
-          }
-        }
-      };
-
-      for (const item of Array.from(items)) {
-        const entry = item.webkitGetAsEntry?.();
-        if (entry) {
-          await processEntry(entry, 0);
-        } else {
-          const file = item.getAsFile();
-          if (file && !file.name.startsWith('.')) {
-            const buffer = await file.arrayBuffer();
-            const type = file.type || getMimeTypeFromExtension(file.name);
-            files.push({ name: file.name, size: file.size, type, data: buffer });
-          }
-        }
-      }
-
-      if (files.length > 0) homeService.sendFiles(files);
-    },
-    [homeService]
-  );
-
   return (
-    <main
-      className="relative flex min-h-0 flex-1 flex-col"
-      onDragEnter={handleDragEnter}
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
-    >
+    <main className="relative flex min-h-0 flex-1 flex-col">
       <input
         ref={fileInputRef}
         type="file"
@@ -141,14 +175,14 @@ const HomeContent = observer(() => {
           <TextInputBar onPickFiles={openFilePicker} />
         </section>
 
-        <section className="mt-7 flex min-h-0 flex-1 flex-col" aria-label="传输记录">
+        <section className="mt-6 flex min-h-0 flex-1 flex-col" aria-label="传输记录">
           <FilterTabs />
           <TransferList onPickFiles={openFilePicker} />
         </section>
       </div>
 
       {isDragging && (
-        <div className="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-[24px] border-2 border-dashed border-[var(--accent)] bg-[color-mix(in_srgb,var(--bg-primary)_88%,transparent)] backdrop-blur-sm">
+        <div className="pointer-events-none fixed inset-3 z-50 flex items-center justify-center rounded-[24px] border-2 border-dashed border-[var(--accent)] bg-[color-mix(in_srgb,var(--bg-primary)_88%,transparent)] backdrop-blur-sm">
           <div className="text-center">
             <div className="mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-[20px] bg-[var(--accent-soft)] text-[var(--accent)]">
               <Upload size={28} strokeWidth={1.8} />

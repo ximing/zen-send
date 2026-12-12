@@ -56,7 +56,7 @@ export const TextInputBar = observer(function TextInputBar({ onPickFiles }: Text
   const canSend = text.trim().length > 0 && !isSending;
 
   return (
-    <div className="rounded-[18px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-[0_10px_36px_-24px_rgba(44,44,44,0.3)] transition-[border-color,box-shadow] focus-within:border-[var(--accent)] focus-within:shadow-[0_12px_40px_-24px_rgba(44,44,44,0.38)]">
+    <div className="rounded-[18px] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 shadow-[0_10px_36px_-24px_rgba(44,44,44,0.28)] transition-[border-color,box-shadow] focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)] focus-within:shadow-[0_12px_40px_-24px_rgba(44,44,44,0.36)]">
       <textarea
         ref={textareaRef}
         rows={1}

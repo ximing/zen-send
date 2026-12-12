@@ -2,6 +2,10 @@ import { Service } from '@rabjs/react';
 import { AuthService } from './auth.service';
 import { ApiService } from './api.service';
 import { ToastService } from '../components/toast/toast.service';
+import {
+  DEFAULT_NOTE_TITLE,
+  extractAutoTitleFromContent,
+} from '../pages/notes/components/note-editor/title-save';
 import type { NoteListItem, NoteDetail, ShareNoteResponse, SharedNoteDetail } from '@zen-send/dto';
 
 export class NoteService extends Service {
@@ -71,6 +75,9 @@ export class NoteService extends Service {
             sortOrder: note.sortOrder,
             updatedAt: note.updatedAt,
           });
+        } else {
+          listNote.title = note.title;
+          listNote.updatedAt = note.updatedAt;
         }
       }
       this.noteListExpanded = true;
@@ -161,8 +168,7 @@ export class NoteService extends Service {
   }
 
   extractTitleFromContent(content: string): string {
-    const match = content.match(/^#{1,2}\s+(.+)$/m);
-    return match ? match[1].trim() : '未命名笔记';
+    return extractAutoTitleFromContent(content) ?? DEFAULT_NOTE_TITLE;
   }
 
   shouldAutoExtractTitle(noteId: string): boolean {
