@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use crate::state::{app_url, save_config, DesktopState};
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
@@ -215,8 +215,8 @@ fn collect_dropped_files(path: &std::path::Path, depth: usize, out: &mut Vec<Str
 }
 
 fn pending_downloads() -> &'static Mutex<HashMap<String, std::path::PathBuf>> {
-    static PENDING: Mutex<HashMap<String, std::path::PathBuf>> = Mutex::new(HashMap::new());
-    &PENDING
+    static PENDING: OnceLock<Mutex<HashMap<String, std::path::PathBuf>>> = OnceLock::new();
+    PENDING.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn handle_download<R: tauri::Runtime>(webview: &tauri::Webview<R>, event: DownloadEvent<'_>) {
