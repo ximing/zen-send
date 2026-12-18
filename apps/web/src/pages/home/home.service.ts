@@ -36,6 +36,8 @@ export class HomeService extends Service {
   deleteConfirmId: string | null = null;
   hasMore = true;
   localSendVersion = 0;
+  incomingVersion = 0;
+  private transfersRequestSeq = 0;
   private _fileData = new Map<
     string,
     { name: string; size: number; type?: string; data?: ArrayBuffer }
@@ -117,6 +119,7 @@ export class HomeService extends Service {
   addTransfer(session: TransferSession): boolean {
     const { transfers, isNew } = upsertTransferSession(this.transfers, session);
     this.transfers = transfers;
+    if (isNew) this.incomingVersion += 1;
     return isNew;
   }
 
@@ -131,51 +134,55 @@ export class HomeService extends Service {
     return ids;
   }
 
+  private async fetchLatestTransfers(limit: number): Promise<{
+    transfers: TransferSession[];
+    hasMore: boolean;
+  }> {
+    return this.apiService.get<{
+      transfers: TransferSession[];
+      hasMore: boolean;
+    }>(`/api/transfers?limit=${limit}`);
+  }
+
+  private applyFetchedTransfers(fetched: TransferSession[], hasMore: boolean) {
+    const hadTransfers = this.transfers.length > 0;
+    this.transfers = mergeRefreshedTransfers(
+      this.transfers,
+      fetched,
+      this.getActiveUploadIds(),
+      hasMore
+    );
+    if (!hadTransfers || this.transfers.length <= fetched.length) {
+      this.hasMore = hasMore;
+    }
+  }
+
   async loadTransfers(limit = 50) {
+    const seq = ++this.transfersRequestSeq;
     this.isLoading = true;
     this.error = null;
     try {
-      const result = await this.apiService.get<{
-        transfers: TransferSession[];
-        hasMore: boolean;
-      }>(`/api/transfers?limit=${limit}`);
-      const fetched = result.transfers || [];
-      const activeIds = this.getActiveUploadIds();
-      if (activeIds.size > 0) {
-        const fetchedIds = new Set(fetched.map((item) => item.id));
-        const activeLocal = this.transfers.filter(
-          (item) => activeIds.has(item.id) && !fetchedIds.has(item.id)
-        );
-        this.transfers = [...fetched, ...activeLocal];
-      } else {
-        this.transfers = fetched;
-      }
-      this.hasMore = result.hasMore;
+      const result = await this.fetchLatestTransfers(limit);
+      if (seq !== this.transfersRequestSeq) return;
+      this.applyFetchedTransfers(result.transfers || [], result.hasMore);
     } catch (e) {
+      if (seq !== this.transfersRequestSeq) return;
       this.error = e instanceof Error ? e.message : 'Failed to load transfers';
     } finally {
-      this.isLoading = false;
+      if (seq === this.transfersRequestSeq) this.isLoading = false;
     }
   }
 
   async refreshTransfers(limit = 50) {
+    const seq = ++this.transfersRequestSeq;
     try {
-      const result = await this.apiService.get<{
-        transfers: TransferSession[];
-        hasMore: boolean;
-      }>(`/api/transfers?limit=${limit}`);
-      const fetched = result.transfers || [];
-      this.transfers = mergeRefreshedTransfers(
-        this.transfers,
-        fetched,
-        this.getActiveUploadIds(),
-        result.hasMore
-      );
-      if (this.transfers.length <= fetched.length) {
-        this.hasMore = result.hasMore;
-      }
+      const result = await this.fetchLatestTransfers(limit);
+      if (seq !== this.transfersRequestSeq) return;
+      this.applyFetchedTransfers(result.transfers || [], result.hasMore);
     } catch {
       // Silent background refresh should not disrupt the current view.
+    } finally {
+      if (seq === this.transfersRequestSeq) this.isLoading = false;
     }
   }
 

@@ -35,6 +35,8 @@ describe('Tauri desktop contract', () => {
     assert.match(bridge, /__TAURI_INTERNALS__/);
     assert.doesNotMatch(bridge, /window\.__TAURI__/);
     assert.match(windowRs, /initialization_script/);
+    assert.match(windowRs, /on_download/);
+    assert.match(windowRs, /DownloadEvent::Requested/);
     assert.match(lib, /create_main_window/);
   });
 

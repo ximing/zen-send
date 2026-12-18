@@ -4,8 +4,8 @@ import { VList, type VListHandle } from 'virtua';
 import { ChevronUp, FolderOpen, SearchX, Upload } from 'lucide-react';
 import { HomeService } from '../../pages/home/home.service';
 import { DeviceService } from '../../services/device.service';
-import { SocketService } from '../../services/socket.service';
 import { ToastService } from '../toast/toast.service';
+import { downloadTransferFile } from '../../lib/save-download';
 import TransferItem from '../transfer-item';
 import { PreviewModal } from '../preview-modal';
 import { getDayGroupKey, getDayGroupLabel } from '../../lib/format-time-of-day';
@@ -43,56 +43,24 @@ function buildTransferListRows(transfers: TransferSession[]): TransferListRow[] 
 function TransferListInner({ onPickFiles }: TransferListProps) {
   const homeService = useService(HomeService);
   const deviceService = useService(DeviceService);
-  const socketService = useService(SocketService);
   const toastService = useService(ToastService);
   const vlistRef = useRef<VListHandle>(null);
   const [newTransferCount, setNewTransferCount] = useState(0);
   const atTopRef = useRef(true);
+  const seenIncomingVersion = useRef(homeService.incomingVersion);
+  const incomingVersion = homeService.incomingVersion;
 
   useEffect(() => {
     deviceService.loadDevices();
   }, [deviceService]);
 
   useEffect(() => {
-    const handleTransferNew = (data: unknown) => {
-      const payload = data as { session?: TransferSession };
-      const session = payload?.session;
-      if (!session) return;
-
-      const isNew = homeService.addTransfer(session);
-
-      if (isNew && !atTopRef.current) {
-        setNewTransferCount((count) => count + 1);
-      }
-    };
-
-    const handleTransferComplete = (data: unknown) => {
-      const { sessionId } = data as { sessionId: string };
-      homeService.markTransferComplete(sessionId);
-    };
-
-    const handleSocketConnect = () => {
-      void homeService.refreshTransfers();
-    };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        void homeService.refreshTransfers();
-      }
-    };
-
-    socketService.onTransferNew(handleTransferNew);
-    socketService.onTransferComplete(handleTransferComplete);
-    socketService.onConnect(handleSocketConnect);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-
-    return () => {
-      socketService.offTransferNew(handleTransferNew);
-      socketService.offTransferComplete(handleTransferComplete);
-      socketService.offConnect(handleSocketConnect);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-    };
-  }, [socketService, homeService]);
+    const delta = incomingVersion - seenIncomingVersion.current;
+    seenIncomingVersion.current = incomingVersion;
+    if (delta > 0 && !atTopRef.current) {
+      setNewTransferCount((count) => count + delta);
+    }
+  }, [incomingVersion]);
 
   useEffect(() => {
     if (homeService.localSendVersion === 0) return;
@@ -130,22 +98,12 @@ function TransferListInner({ onPickFiles }: TransferListProps) {
   );
 
   const handleDownload = useCallback(
-    async (transfer: TransferSession) => {
-      try {
-        const apiService = homeService.apiService;
-        const blob = await apiService.getTransferFile(transfer.id);
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement('a');
-        anchor.href = url;
-        anchor.download = transfer.originalFileName || 'download';
-        document.body.appendChild(anchor);
-        anchor.click();
-        document.body.removeChild(anchor);
-        URL.revokeObjectURL(url);
-      } catch (error) {
-        console.error('Download failed:', error);
-        toastService.show('下载失败，请重试', 'error');
-      }
+    (transfer: TransferSession) => {
+      void downloadTransferFile(
+        transfer,
+        (id) => homeService.apiService.getTransferDownloadUrl(id),
+        (message, type) => toastService.show(message, type)
+      );
     },
     [homeService, toastService]
   );

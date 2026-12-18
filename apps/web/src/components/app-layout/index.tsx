@@ -7,6 +7,7 @@ import { AuthService } from '../../services/auth.service';
 import { NoteService } from '../../services/note.service';
 import { HomeService } from '../../pages/home/home.service';
 import { SocketService } from '../../services/socket.service';
+import type { TransferSession } from '@zen-send/shared';
 import Sidebar from '../sidebar';
 import Drawer from '../drawer';
 import Header from '../header';
@@ -50,6 +51,40 @@ function AppLayoutInner() {
       noteService.currentNoteId = '';
     }
   }, [authService.isAuthenticated]);
+
+  // Keep the transfer list current while the file page is unmounted, including
+  // when the user is reading notes.
+  useEffect(() => {
+    if (!authService.isAuthenticated) return;
+
+    const handleTransferNew = (data: unknown) => {
+      const session = (data as { session?: TransferSession } | null)?.session;
+      if (session) homeService.addTransfer(session);
+    };
+    const handleTransferComplete = (data: unknown) => {
+      const sessionId = (data as { sessionId?: string } | null)?.sessionId;
+      if (sessionId) homeService.markTransferComplete(sessionId);
+    };
+    const refresh = () => {
+      void homeService.refreshTransfers();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+
+    socketService.onTransferNew(handleTransferNew);
+    socketService.onTransferComplete(handleTransferComplete);
+    socketService.onConnect(refresh);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    if (socketService.isConnected) refresh();
+
+    return () => {
+      socketService.offTransferNew(handleTransferNew);
+      socketService.offTransferComplete(handleTransferComplete);
+      socketService.offConnect(refresh);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [authService.isAuthenticated, homeService, socketService]);
 
   // Auth guard - redirect to login if not authenticated
   if (!authService.isAuthenticated) {

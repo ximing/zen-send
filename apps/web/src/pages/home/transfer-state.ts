@@ -39,13 +39,20 @@ export function mergeRefreshedTransfers(
 ): TransferSession[] {
   const byId = new Map<string, TransferSession>();
 
-  const oldestFetchedCreatedAt =
-    fetched.length > 0 ? fetched[0].createdAt : Number.POSITIVE_INFINITY;
+  let oldestFetchedCreatedAt = Number.POSITIVE_INFINITY;
+  let newestFetchedCreatedAt = Number.NEGATIVE_INFINITY;
+  for (const item of fetched) {
+    if (item.createdAt < oldestFetchedCreatedAt) oldestFetchedCreatedAt = item.createdAt;
+    if (item.createdAt > newestFetchedCreatedAt) newestFetchedCreatedAt = item.createdAt;
+  }
 
   for (const item of current) {
     const isOlderPage = hasMore && item.createdAt < oldestFetchedCreatedAt;
     const isActiveUpload = activeUploadIds.has(item.id);
-    if (isOlderPage || isActiveUpload) {
+    // A socket event can land while this response is in flight. Keep anything
+    // newer than the snapshot so the refresh does not wipe it.
+    const isNewerThanFetch = fetched.length > 0 && item.createdAt > newestFetchedCreatedAt;
+    if (isOlderPage || isActiveUpload || isNewerThanFetch) {
       byId.set(item.id, item);
     }
   }

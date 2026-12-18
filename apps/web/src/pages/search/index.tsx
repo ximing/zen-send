@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { HomeService, type TimeFilter } from '../home/home.service';
 import { ToastService } from '../../components/toast/toast.service';
+import { downloadTransferFile } from '../../lib/save-download';
 import TransferItem from '../../components/transfer-item';
 import type { TransferSession } from '@zen-send/shared';
 
@@ -93,20 +94,12 @@ function SearchPage() {
                 homeService.setPreviewTransfer(transfer);
                 handleBack();
               }}
-              onDownload={async (t) => {
-                try {
-                  const blob = await homeService.apiService.getTransferFile(t.id);
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = t.originalFileName || 'download';
-                  document.body.appendChild(a);
-                  a.click();
-                  document.body.removeChild(a);
-                  URL.revokeObjectURL(url);
-                } catch (err) {
-                  console.error('Download failed:', err);
-                }
+              onDownload={(t) => {
+                void downloadTransferFile(
+                  t,
+                  (id) => homeService.apiService.getTransferDownloadUrl(id),
+                  (message, type) => toastService.show(message, type)
+                );
               }}
               onDelete={async (t) => {
                 const ok = await toastService.confirm('确定要删除这条记录吗？');

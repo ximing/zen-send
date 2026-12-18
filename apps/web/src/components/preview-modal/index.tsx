@@ -3,10 +3,13 @@ import { observer, useService } from '@rabjs/react';
 import { X, Download, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
 import { HomeService } from '../../pages/home/home.service';
 import { ApiService } from '../../services/api.service';
+import { downloadTransferFile } from '../../lib/save-download';
+import { ToastService } from '../toast/toast.service';
 
 const PreviewModalComponent = observer(() => {
   const homeService = useService(HomeService);
   const apiService = useService(ApiService);
+  const toastService = useService(ToastService);
   const modalRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -142,14 +145,13 @@ const PreviewModalComponent = observer(() => {
 
   // Download handler
   const handleDownload = useCallback(() => {
-    if (!blobUrl || !transfer) return;
-    const a = document.createElement('a');
-    a.href = blobUrl;
-    a.download = transfer.originalFileName || 'download';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  }, [blobUrl, transfer]);
+    if (!transfer) return;
+    void downloadTransferFile(
+      transfer,
+      (id) => apiService.getTransferDownloadUrl(id),
+      (message, type) => toastService.show(message, type)
+    );
+  }, [apiService, toastService, transfer]);
 
   if (!isOpen) return null;
 

@@ -4,6 +4,7 @@ import { Download, FileText, LoaderCircle, X } from 'lucide-react';
 import { HomeService } from '../../pages/home/home.service';
 import { ApiService } from '../../services/api.service';
 import { ToastService } from '../toast/toast.service';
+import { downloadTransferFile } from '../../lib/save-download';
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -81,22 +82,13 @@ const PreviewModal = observer(() => {
     [handleClose]
   );
 
-  const handleDownload = useCallback(async () => {
+  const handleDownload = useCallback(() => {
     if (!transfer) return;
-    try {
-      const blob = await apiService.getTransferFile(transfer.id);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = transfer.originalFileName || 'download';
-      document.body.appendChild(anchor);
-      anchor.click();
-      document.body.removeChild(anchor);
-      URL.revokeObjectURL(url);
-    } catch (error) {
-      console.error('Download failed:', error);
-      toastService.show('下载失败，请重试', 'error');
-    }
+    void downloadTransferFile(
+      transfer,
+      (id) => apiService.getTransferDownloadUrl(id),
+      (message, type) => toastService.show(message, type)
+    );
   }, [apiService, transfer, toastService]);
 
   if (!transfer) return null;

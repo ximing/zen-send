@@ -81,3 +81,19 @@ test('mergeRefreshedTransfers keeps older paginated items and active uploads whi
     ['existing', 'upload-local', 'remote-new']
   );
 });
+
+test('mergeRefreshedTransfers keeps socket items newer than the fetched page', () => {
+  const current = [
+    makeSession('old-1', 50),
+    makeSession('existing', 200),
+    makeSession('socket-new', 400),
+  ];
+  const fetched = [makeSession('existing', 200), makeSession('remote-new', 260)];
+
+  const merged = mergeRefreshedTransfers(current, fetched, new Set(), true);
+
+  assert.deepEqual(
+    merged.map((item) => item.id),
+    ['old-1', 'existing', 'remote-new', 'socket-new']
+  );
+});

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { observer, useService } from '@rabjs/react';
 import { Upload } from 'lucide-react';
 import { HomeService } from './home.service';
@@ -12,12 +13,17 @@ import { hasDraggedFiles, readDroppedFiles, snapshotDroppedSources } from './dro
 const HomeContent = observer(() => {
   const homeService = useService(HomeService);
   const toastService = useService(ToastService);
+  const location = useLocation();
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    homeService.loadTransfers();
-  }, [homeService]);
+    if (homeService.transfers.length === 0) {
+      void homeService.loadTransfers();
+    } else {
+      void homeService.refreshTransfers();
+    }
+  }, [homeService, location.key]);
 
   // Listen to native desktop (Tauri) file drop events when running inside the desktop shell.
   useEffect(() => {

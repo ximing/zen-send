@@ -1,7 +1,9 @@
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
+use std::sync::Mutex;
 
 use crate::state::{app_url, save_config, DesktopState};
-use tauri::webview::{NewWindowResponse, PageLoadEvent};
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
@@ -121,6 +123,10 @@ pub fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
                 }
                 NewWindowResponse::Deny
             }
+        })
+        .on_download(|webview, event| {
+            handle_download(&webview, event);
+            true
         });
 
     if let (Some(x), Some(y)) = (saved.x, saved.y) {
@@ -205,6 +211,155 @@ fn collect_dropped_files(path: &std::path::Path, depth: usize, out: &mut Vec<Str
                 collect_dropped_files(&entry.path(), depth + 1, out);
             }
         }
+    }
+}
+
+fn pending_downloads() -> &'static Mutex<HashMap<String, std::path::PathBuf>> {
+    static PENDING: Mutex<HashMap<String, std::path::PathBuf>> = Mutex::new(HashMap::new());
+    &PENDING
+}
+
+fn handle_download<R: tauri::Runtime>(webview: &tauri::Webview<R>, event: DownloadEvent<'_>) {
+    match event {
+        DownloadEvent::Requested { url, destination } => {
+            let Some(dir) = download_directory(webview) else {
+                return;
+            };
+            let path = unique_download_path(&dir, &suggested_file_name(&url));
+            if let Ok(mut pending) = pending_downloads().lock() {
+                pending.insert(url.to_string(), path.clone());
+            }
+            *destination = path;
+        }
+        DownloadEvent::Finished { url, path, success } => {
+            let saved = pending_downloads()
+                .lock()
+                .ok()
+                .and_then(|mut pending| pending.remove(url.as_str()))
+                .or(path);
+            if success {
+                if let Some(saved) = saved {
+                    let _ = webview.opener().reveal_item_in_dir(saved);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn download_directory<R: tauri::Runtime>(webview: &tauri::Webview<R>) -> Option<std::path::PathBuf> {
+    webview
+        .path()
+        .download_dir()
+        .ok()
+        .or_else(|| webview.path().home_dir().ok())
+}
+
+fn suggested_file_name(url: &Url) -> String {
+    if let Some((_, value)) = url
+        .query_pairs()
+        .find(|(key, _)| key == "response-content-disposition")
+    {
+        if let Some(name) = filename_from_disposition(&value) {
+            return name;
+        }
+    }
+
+    let fallback = url
+        .path_segments()
+        .and_then(|mut segments| segments.next_back())
+        .filter(|segment| !segment.is_empty())
+        .unwrap_or("download");
+    sanitize_file_name(&percent_decode_lossy(fallback))
+}
+
+fn filename_from_disposition(value: &str) -> Option<String> {
+    let lower = value.to_ascii_lowercase();
+    let start = lower.find("filename=")? + "filename=".len();
+    let rest = value[start..].trim();
+    let raw = if let Some(stripped) = rest.strip_prefix('"') {
+        stripped.split('"').next().unwrap_or("")
+    } else {
+        rest.split(';').next().unwrap_or("").trim()
+    };
+    if raw.trim().is_empty() {
+        return None;
+    }
+    Some(sanitize_file_name(&percent_decode_lossy(raw)))
+}
+
+fn sanitize_file_name(name: &str) -> String {
+    let base = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(name)
+        .trim()
+        .trim_matches('.');
+    let cleaned: String = base
+        .chars()
+        .map(|ch| if ch.is_control() { '_' } else { ch })
+        .collect();
+    if cleaned.is_empty() {
+        "download".to_string()
+    } else {
+        cleaned
+    }
+}
+
+fn percent_decode_lossy(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let Ok(byte) = u8::from_str_radix(
+                std::str::from_utf8(&bytes[index + 1..index + 3]).unwrap_or(""),
+                16,
+            ) {
+                out.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn unique_download_path(dir: &std::path::Path, file_name: &str) -> std::path::PathBuf {
+    let candidate = dir.join(file_name);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let path = std::path::Path::new(file_name);
+    let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or(file_name);
+    let extension = path.extension().and_then(|value| value.to_str());
+    for index in 1..1000 {
+        let name = match extension {
+            Some(extension) => format!("{stem} ({index}).{extension}"),
+            None => format!("{stem} ({index})"),
+        };
+        let path = dir.join(name);
+        if !path.exists() {
+            return path;
+        }
+    }
+    candidate
+}
+
+#[cfg(test)]
+mod tests {
+    use super::suggested_file_name;
+    use tauri::Url;
+
+    #[test]
+    fn reads_the_attachment_file_name() {
+        let url = Url::parse(
+            "https://files.example/transfers/1?response-content-disposition=attachment%3B%20filename%3D%22report%2520a.txt%22",
+        )
+        .unwrap();
+        assert_eq!(suggested_file_name(&url), "report a.txt");
     }
 }
 
