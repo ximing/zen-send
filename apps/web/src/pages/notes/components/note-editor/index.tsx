@@ -44,7 +44,11 @@ import { blockLineNumbers } from './block-line-numbers';
 import { useIsWide } from '../../../../hooks/use-is-wide';
 import { useNavigate } from 'react-router-dom';
 
-function NoteEditorInner() {
+interface NoteEditorProps {
+  onBack?: () => void;
+}
+
+function NoteEditorInner({ onBack }: NoteEditorProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const noteService = useService(NoteService);
@@ -364,10 +368,10 @@ function NoteEditorInner() {
       )}
       <div className="note-toolbar flex h-16 shrink-0 items-center justify-between border-b border-[var(--border-subtle)]/70 bg-[var(--bg-surface)] px-4">
         <div className="flex min-w-0 items-center gap-2">
-          {!isWide && (
+          {(onBack || !isWide) && (
             <button
               type="button"
-              onClick={() => navigate('/notes')}
+              onClick={() => (onBack ? onBack() : navigate('/notes'))}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               aria-label="返回笔记列表"
             >

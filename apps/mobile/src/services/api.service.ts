@@ -18,6 +18,7 @@ export class ApiService extends Service {
 
   private isRefreshing = false;
   private refreshPromise: Promise<void> | null = null;
+  private readonly REQUEST_TIMEOUT_MS = 15000;
 
   private async request<T>(path: string, options: RequestInit = {}): Promise<T> {
     const url = `${this.baseUrl}${path}`;
@@ -26,14 +27,43 @@ export class ApiService extends Service {
 
     const makeRequest = async (): Promise<Response> => {
       const authHeaders = this.authService.getAuthHeaders();
-      return fetch(url, {
-        ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          ...authHeaders,
-          ...options.headers,
-        },
-      });
+      const controller = new AbortController();
+      const externalSignal = options.signal;
+      let timedOut = false;
+
+      const onExternalAbort = () => controller.abort();
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          controller.abort();
+        } else {
+          externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+      }
+
+      const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.REQUEST_TIMEOUT_MS);
+
+      try {
+        return await fetch(url, {
+          ...options,
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            ...authHeaders,
+            ...options.headers,
+          },
+        });
+      } catch (err) {
+        if (timedOut) {
+          throw new Error('Request timed out');
+        }
+        throw err;
+      } finally {
+        clearTimeout(timeoutId);
+        externalSignal?.removeEventListener('abort', onExternalAbort);
+      }
     };
 
     let response = await makeRequest();
@@ -41,14 +71,9 @@ export class ApiService extends Service {
     // Handle 401 with token refresh (avoid infinite loops)
     if (response.status === 401 && !this.isRefreshing && !path.includes('/auth/refresh')) {
       this.isRefreshing = true;
-      this.refreshPromise = this.authService
-        .doRefreshToken()
-        .then(() => {
-          this.refreshPromise = null;
-        })
-        .catch(() => {
-          this.refreshPromise = null;
-        });
+      this.refreshPromise = this.authService.doRefreshToken().finally(() => {
+        this.refreshPromise = null;
+      });
       try {
         await this.refreshPromise;
         response = await makeRequest();

@@ -30,7 +30,7 @@ function TransferListInner({ onItemPress, onDownload }: TransferListProps) {
       setNewTransferCount((c) => c + (currentLength - prevLengthRef.current));
     }
     prevLengthRef.current = currentLength;
-  });
+  }, [homeService.transfers.length, atBottom]);
 
   const renderItem = ({ item }: { item: TransferSession }) => (
     <TransferItem
@@ -41,7 +41,7 @@ function TransferListInner({ onItemPress, onDownload }: TransferListProps) {
   );
 
   const renderHeader = () => {
-    if (!homeService.hasMore) return null;
+    if (!homeService.hasMore || homeService.filteredTransfers.length === 0) return null;
     return (
       <TouchableOpacity
         style={styles.footer}
@@ -75,10 +75,31 @@ function TransferListInner({ onItemPress, onDownload }: TransferListProps) {
     setNewTransferCount(0);
   }, []);
 
-  if (homeService.loading) {
+  if (homeService.loading && homeService.transfers.length === 0) {
     return (
       <View style={styles.loading}>
         <ActivityIndicator size="large" color={colors.accent} />
+      </View>
+    );
+  }
+
+  if (homeService.error && homeService.transfers.length === 0) {
+    return (
+      <View style={styles.loading}>
+        <Ionicons
+          name="cloud-offline-outline"
+          size={44}
+          color={colors.textMuted}
+          style={styles.emptyIcon}
+        />
+        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>加载失败，请重试</Text>
+        <TouchableOpacity
+          style={[styles.retryButton, { backgroundColor: colors.accent }]}
+          onPress={() => homeService.loadTransfers()}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.retryButtonText}>重试</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -173,6 +194,17 @@ const styles = StyleSheet.create({
   },
   loadMoreText: {
     fontSize: 13,
+  },
+  retryButton: {
+    marginTop: 14,
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 18,
+  },
+  retryButtonText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '600',
   },
   banner: {
     position: 'absolute',

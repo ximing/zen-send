@@ -1,58 +1,33 @@
-import { useState, useEffect, useRef } from 'react';
-import { StyleSheet, Modal, View, TouchableOpacity, Text, Animated } from 'react-native';
+import { useState, useEffect } from 'react';
+import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useService, observer } from '@rabjs/react';
+import { AuthService } from '../../src/services/auth.service';
 import { ThemeService } from '../../src/services/theme.service';
 import { HomeService } from '../../src/services/home.service';
 import { showToast } from '../../src/components/toast';
+import { useDrawer } from '../../src/components/drawer';
 import Header from '../../src/components/header';
 import FilterTabs from '../../src/components/filter-tabs';
 import TransferList from '../../src/components/transfer-list';
 import BottomToolbar from '../../src/components/bottom-toolbar';
 import SelectedFiles from '../../src/components/selected-files';
 import PreviewModal from '../../src/components/preview-modal';
-import DrawerContent from '../../src/components/drawer/drawer-content';
 import type { TransferSession } from '@zen-send/shared';
 
 function HomeContentInner() {
   const router = useRouter();
+  const authService = useService(AuthService);
   const themeService = useService(ThemeService);
   const homeService = useService(HomeService);
-  const [drawerVisible, setDrawerVisible] = useState(false);
+  const { openDrawer } = useDrawer();
   const [previewTransfer, setPreviewTransfer] = useState<TransferSession | null>(null);
-  const drawerTranslateX = useRef(new Animated.Value(-280)).current;
-  const overlayOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (drawerVisible) {
-      Animated.parallel([
-        Animated.timing(drawerTranslateX, {
-          toValue: 0,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-        Animated.timing(overlayOpacity, {
-          toValue: 1,
-          duration: 250,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    } else {
-      Animated.parallel([
-        Animated.timing(drawerTranslateX, {
-          toValue: -280,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(overlayOpacity, {
-          toValue: 0,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-  }, [drawerVisible]);
+    if (authService.isLoading || !authService.isAuthenticated) return;
+    homeService.loadTransfers();
+  }, [authService.isLoading, authService.isAuthenticated, authService.serverUrl, homeService]);
 
   const handleDownload = async (transfer: TransferSession) => {
     homeService.startDownload(transfer);
@@ -63,81 +38,34 @@ function HomeContentInner() {
     try {
       await homeService.deleteTransfer(transfer.id);
       showToast('Deleted');
-    } catch (err) {
+    } catch {
       showToast('Failed to delete');
     }
   };
 
   return (
-    <>
-      <SafeAreaView
-        style={[styles.container, { backgroundColor: themeService.colors.bgPrimary }]}
-        edges={['top', 'left', 'right', 'bottom']}
-      >
-        <Header
-          onMenuPress={() => setDrawerVisible(true)}
-          onSearchPress={() => router.push('/(main)/search')}
-        />
-        <SelectedFiles />
-        <FilterTabs />
-        <TransferList onItemPress={setPreviewTransfer} onDownload={(t) => handleDownload(t)} />
-        <BottomToolbar />
-        <PreviewModal
-          transfer={previewTransfer}
-          onClose={() => setPreviewTransfer(null)}
-          onDownload={handleDownload}
-          onDelete={handleDelete}
-        />
-      </SafeAreaView>
-
-      <Modal
-        visible={drawerVisible}
-        animationType="none"
-        transparent={true}
-        onRequestClose={() => setDrawerVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <Animated.View style={[styles.overlayTouchable, { opacity: overlayOpacity }]}>
-            <TouchableOpacity style={styles.fullOverlay} onPress={() => setDrawerVisible(false)} />
-          </Animated.View>
-          <Animated.View
-            style={[
-              styles.drawerContainer,
-              {
-                backgroundColor: themeService.colors.bgSurface,
-                transform: [{ translateX: drawerTranslateX }],
-              },
-            ]}
-          >
-            <DrawerContent onClose={() => setDrawerVisible(false)} />
-          </Animated.View>
-        </View>
-      </Modal>
-    </>
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: themeService.colors.bgPrimary }]}
+      edges={['top', 'left', 'right', 'bottom']}
+    >
+      <Header onMenuPress={openDrawer} onSearchPress={() => router.push('/(main)/search')} />
+      <SelectedFiles />
+      <FilterTabs />
+      <TransferList onItemPress={setPreviewTransfer} onDownload={(t) => handleDownload(t)} />
+      <BottomToolbar />
+      <PreviewModal
+        transfer={previewTransfer}
+        onClose={() => setPreviewTransfer(null)}
+        onDownload={handleDownload}
+        onDelete={handleDelete}
+      />
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  modalOverlay: {
-    flex: 1,
-    flexDirection: 'row',
-  },
-  overlayTouchable: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  fullOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-  },
-  drawerContainer: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 280,
   },
 });
 

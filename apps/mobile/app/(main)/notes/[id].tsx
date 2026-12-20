@@ -5,11 +5,12 @@ import {
   TouchableOpacity,
   Text,
   KeyboardAvoidingView,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useRef, useEffect } from 'react';
-import WebView from 'react-native-webview';
+import { useRef, useEffect, useState, useCallback } from 'react';
+import WebView, { type WebViewMessageEvent, type WebViewNavigation } from 'react-native-webview';
 import { useService, observer } from '@rabjs/react';
 import { Ionicons } from '@expo/vector-icons';
 import { AuthService } from '../../../src/services/auth.service';
@@ -28,6 +29,9 @@ function NoteEditorScreenInner() {
   const colors = themeService.colors;
   const webViewRef = useRef<WebView>(null);
   const prevTokenRef = useRef(authService.accessToken);
+  const navigatingBackRef = useRef(false);
+  const [webReady, setWebReady] = useState(false);
+  const [webError, setWebError] = useState(false);
 
   // Reload WebView if token refreshes
   useEffect(() => {
@@ -36,6 +40,40 @@ function NoteEditorScreenInner() {
       webViewRef.current?.reload();
     }
   }, [authService.accessToken]);
+
+  const handleBack = useCallback(() => {
+    if (navigatingBackRef.current) return;
+    navigatingBackRef.current = true;
+    router.back();
+  }, [router]);
+
+  const handleMessage = useCallback(
+    (event: WebViewMessageEvent) => {
+      try {
+        const data = JSON.parse(event.nativeEvent.data) as { type?: string };
+        if (data.type === 'back') {
+          handleBack();
+        } else if (data.type === 'ready') {
+          setWebReady(true);
+          setWebError(false);
+        }
+      } catch {
+        // Ignore non-JSON messages
+      }
+    },
+    [handleBack]
+  );
+
+  // Fallback for older web deployments where the toolbar back button navigates to #/notes
+  const handleNavigationStateChange = useCallback(
+    (navState: WebViewNavigation) => {
+      const url = navState.url || '';
+      if (url.includes('#/notes') && !url.includes('#/notes/embed/')) {
+        handleBack();
+      }
+    },
+    [handleBack]
+  );
 
   const displayName = encodeURIComponent(
     authService.user?.nickname ?? authService.user?.email ?? 'Mobile User'
@@ -48,7 +86,7 @@ function NoteEditorScreenInner() {
   const query = typeof q === 'string' ? q : '';
   const matchStart = typeof start === 'string' ? start : '';
   const matchEnd = typeof end === 'string' ? end : '';
-  let embedUrl = `${authService.serverUrl}/#/notes/embed/${id}?access_token=${token}&user_id=${userId}&user_name=${displayName}`;
+  let embedUrl = `${authService.serverUrlWithProtocol}/#/notes/embed/${id}?access_token=${encodeURIComponent(token)}&user_id=${encodeURIComponent(userId)}&user_name=${displayName}&theme=${themeService.mode}`;
   if (query) {
     embedUrl += `&q=${encodeURIComponent(query)}`;
     if (matchStart && matchEnd) {
@@ -57,34 +95,69 @@ function NoteEditorScreenInner() {
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.bgPrimary }]}>
-      <View
-        style={[
-          styles.header,
-          { backgroundColor: colors.bgSurface, borderBottomColor: colors.borderSubtle },
-        ]}
-      >
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: colors.textSecondary }]} numberOfLines={1}>
-          编辑中
-        </Text>
-      </View>
-
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: colors.bgSurface }]}
+      edges={['top', 'left', 'right', 'bottom']}
+    >
       <KeyboardAvoidingView
-        style={styles.flex}
+        style={[styles.flex, { backgroundColor: colors.bgPrimary }]}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <WebView
           ref={webViewRef}
           source={{ uri: embedUrl }}
-          style={styles.flex}
+          style={[styles.flex, { backgroundColor: colors.bgPrimary }]}
           allowsInlineMediaPlayback
           keyboardDisplayRequiresUserAction={false}
           scrollEnabled={false}
           contentInsetAdjustmentBehavior="never"
+          onMessage={handleMessage}
+          onNavigationStateChange={handleNavigationStateChange}
+          onLoadEnd={() => setWebReady(true)}
+          onError={() => {
+            setWebError(true);
+            setWebReady(true);
+          }}
         />
+
+        {(!webReady || webError) && (
+          <View style={[styles.fallbackOverlay, { backgroundColor: colors.bgPrimary }]}>
+            <View
+              style={[
+                styles.fallbackHeader,
+                { backgroundColor: colors.bgSurface, borderBottomColor: colors.borderSubtle },
+              ]}
+            >
+              <TouchableOpacity onPress={handleBack} style={styles.backButton}>
+                <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
+              </TouchableOpacity>
+              <Text style={[styles.fallbackTitle, { color: colors.textSecondary }]}>
+                {webError ? '加载失败' : '加载中...'}
+              </Text>
+            </View>
+            <View style={styles.fallbackBody}>
+              {webError ? (
+                <>
+                  <Text style={[styles.errorText, { color: colors.textSecondary }]}>
+                    无法加载笔记编辑器
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.retryButton, { backgroundColor: colors.accent }]}
+                    onPress={() => {
+                      setWebError(false);
+                      setWebReady(false);
+                      webViewRef.current?.reload();
+                    }}
+                  >
+                    <Text style={styles.retryButtonText}>重试</Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <ActivityIndicator size="large" color={colors.accent} />
+              )}
+            </View>
+          </View>
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -93,15 +166,35 @@ function NoteEditorScreenInner() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   flex: { flex: 1 },
-  header: {
-    height: 48,
+  fallbackOverlay: {
+    ...StyleSheet.absoluteFillObject,
+  },
+  fallbackHeader: {
+    height: 56,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   backButton: { padding: 4, marginRight: 8 },
-  headerTitle: { fontSize: 14 },
+  fallbackTitle: { fontSize: 14 },
+  fallbackBody: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  errorText: { fontSize: 14 },
+  retryButton: {
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 18,
+  },
+  retryButtonText: {
+    color: '#fff',
+    fontSize: 13,
+    fontWeight: '600',
+  },
 });
 
 export default observer(NoteEditorScreenInner);

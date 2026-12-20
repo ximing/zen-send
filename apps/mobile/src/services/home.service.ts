@@ -35,17 +35,18 @@ export class HomeService extends Service {
   loading = false;
   loadingMore = false;
   isRefreshing = false;
-  hasMore = true;
+  hasMore = false;
+  error: string | null = null;
   searchQuery = '';
   uploadProgress: UploadProgress[] = [];
   downloads: DownloadProgress[] = [];
 
   private readonly LIMIT = 50;
+  private loadSeq = 0;
   private abortControllers: Map<string, AbortController> = new Map();
 
   constructor() {
     super();
-    this.loadTransfers();
     this.loadDownloadsFromStorage();
   }
 
@@ -73,35 +74,55 @@ export class HomeService extends Service {
       );
     }
 
-    return result;
+    return result.slice();
+  }
+
+  reset() {
+    this.loadSeq += 1;
+    this.transfers = [];
+    this.filter = 'all';
+    this.loading = false;
+    this.loadingMore = false;
+    this.isRefreshing = false;
+    this.hasMore = false;
+    this.error = null;
+    this.searchQuery = '';
   }
 
   async loadTransfers() {
+    const seq = ++this.loadSeq;
     this.loading = true;
+    this.error = null;
     try {
       const response = await this.apiService.get<{
         transfers: TransferSession[];
         hasMore: boolean;
       }>(`/api/transfers?limit=${this.LIMIT}`);
-      this.transfers = response.transfers;
-      this.hasMore = response.hasMore;
+      if (seq !== this.loadSeq) return;
+      this.transfers = response.transfers ?? [];
+      this.hasMore = Boolean(response.hasMore);
     } catch (err) {
+      if (seq !== this.loadSeq) return;
       console.error('Failed to load transfers:', err);
+      this.error = err instanceof Error ? err.message : '加载失败';
     } finally {
-      this.loading = false;
+      if (seq === this.loadSeq) {
+        this.loading = false;
+      }
     }
   }
 
   async refresh() {
     if (this.isRefreshing) return;
     this.isRefreshing = true;
+    this.error = null;
     try {
       const response = await this.apiService.get<{
         transfers: TransferSession[];
         hasMore: boolean;
       }>(`/api/transfers?limit=${this.LIMIT}`);
-      this.transfers = response.transfers;
-      this.hasMore = response.hasMore;
+      this.transfers = response.transfers ?? [];
+      this.hasMore = Boolean(response.hasMore);
     } catch (err) {
       console.error('Failed to refresh transfers:', err);
     } finally {

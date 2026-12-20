@@ -1,8 +1,9 @@
 import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { useService, observer } from '@rabjs/react';
 import { Ionicons } from '@expo/vector-icons';
 import { AuthService } from '../../services/auth.service';
+import { HomeService } from '../../services/home.service';
 import { ThemeService } from '../../services/theme.service';
 
 interface DrawerContentProps {
@@ -11,9 +12,28 @@ interface DrawerContentProps {
 
 function DrawerContentInner({ onClose }: DrawerContentProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const authService = useService(AuthService);
+  const homeService = useService(HomeService);
   const themeService = useService(ThemeService);
   const colors = themeService.colors;
+
+  const isTransfers = pathname === '/' || pathname === '/index';
+  const isNotes = pathname === '/notes' || pathname.startsWith('/notes/');
+
+  const handleTransfers = () => {
+    onClose?.();
+    if (!isTransfers) {
+      router.replace('/(main)');
+    }
+  };
+
+  const handleNotes = () => {
+    onClose?.();
+    if (!isNotes) {
+      router.replace('/(main)/notes');
+    }
+  };
 
   const handleThemeToggle = () => {
     themeService.toggleTheme();
@@ -22,6 +42,7 @@ function DrawerContentInner({ onClose }: DrawerContentProps) {
 
   const handleLogout = async () => {
     await authService.logout();
+    homeService.reset();
     onClose?.();
     router.replace('/(auth)/login');
   };
@@ -57,20 +78,53 @@ function DrawerContentInner({ onClose }: DrawerContentProps) {
         </Text>
       </TouchableOpacity>
 
-      {/* Actions Section */}
+      {/* Primary Navigation Section */}
       <View style={styles.actionsSection}>
         <TouchableOpacity
-          style={styles.actionButton}
-          onPress={() => {
-            onClose?.();
-            router.push('/(main)/notes');
-          }}
+          style={[styles.navItem, isTransfers && { backgroundColor: colors.accentSoft }]}
+          onPress={handleTransfers}
+          activeOpacity={0.7}
         >
-          <Ionicons name="document-text-outline" size={20} color={colors.textPrimary} />
-          <Text style={[styles.actionText, { color: colors.textPrimary }]}>笔记</Text>
+          <Ionicons
+            name="swap-horizontal-outline"
+            size={20}
+            color={isTransfers ? colors.accent : colors.textPrimary}
+          />
+          <Text
+            style={[
+              styles.actionText,
+              { color: isTransfers ? colors.accent : colors.textPrimary },
+              isTransfers && styles.activeActionText,
+            ]}
+          >
+            文件传输
+          </Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.actionButton} onPress={handleDownloads}>
+        <TouchableOpacity
+          style={[styles.navItem, isNotes && { backgroundColor: colors.accentSoft }]}
+          onPress={handleNotes}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name="document-text-outline"
+            size={20}
+            color={isNotes ? colors.accent : colors.textPrimary}
+          />
+          <Text
+            style={[
+              styles.actionText,
+              { color: isNotes ? colors.accent : colors.textPrimary },
+              isNotes && styles.activeActionText,
+            ]}
+          >
+            笔记
+          </Text>
+        </TouchableOpacity>
+
+        <View style={[styles.divider, { backgroundColor: colors.borderSubtle }]} />
+
+        <TouchableOpacity style={styles.navItem} onPress={handleDownloads} activeOpacity={0.7}>
           <Ionicons name="cloud-download-outline" size={20} color={colors.textPrimary} />
           <Text style={[styles.actionText, { color: colors.textPrimary }]}>下载</Text>
         </TouchableOpacity>
@@ -123,7 +177,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingBottom: 16,
     borderBottomWidth: 1,
-    marginBottom: 16,
+    marginBottom: 12,
   },
   avatar: {
     width: 36,
@@ -147,7 +201,21 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   actionsSection: {
-    paddingTop: 8,
+    paddingTop: 4,
+    gap: 4,
+  },
+  navItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    marginHorizontal: -12,
+    borderRadius: 10,
+    gap: 12,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: 8,
   },
   bottomActions: {
     marginTop: 'auto',
@@ -161,6 +229,9 @@ const styles = StyleSheet.create({
   },
   actionText: {
     fontSize: 16,
+  },
+  activeActionText: {
+    fontWeight: '600',
   },
 });
 

@@ -1,7 +1,7 @@
 import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { useEffect } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback } from 'react';
 import { useService, observer } from '@rabjs/react';
 import { Ionicons } from '@expo/vector-icons';
 import { Swipeable } from 'react-native-gesture-handler';
@@ -9,6 +9,7 @@ import { NoteService } from '../../../src/services/note.service';
 import { NoteSearchService } from '../../../src/services/note-search.service';
 import { ThemeService } from '../../../src/services/theme.service';
 import { showToast } from '../../../src/components/toast';
+import { useDrawer } from '../../../src/components/drawer';
 import type { NoteListItem } from '@zen-send/dto';
 
 function formatRelativeTime(timestamp: number): string {
@@ -26,11 +27,16 @@ function NoteListScreenInner() {
   const noteService = useService(NoteService);
   const noteSearch = useService(NoteSearchService);
   const themeService = useService(ThemeService);
+  const { openDrawer } = useDrawer();
   const colors = themeService.colors;
 
-  useEffect(() => {
-    noteService.loadNoteList();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      noteService.loadNoteList().catch((err) => {
+        console.error('Failed to load notes:', err);
+      });
+    }, [noteService])
+  );
 
   const handleCreate = async () => {
     try {
@@ -76,11 +82,19 @@ function NoteListScreenInner() {
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.bgPrimary }]}>
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: colors.bgPrimary }]}
+      edges={['top', 'left', 'right', 'bottom']}
+    >
       {/* Header */}
-      <View style={[styles.header, { borderBottomColor: colors.borderSubtle }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
+      <View
+        style={[
+          styles.header,
+          { backgroundColor: colors.bgSurface, borderBottomColor: colors.borderSubtle },
+        ]}
+      >
+        <TouchableOpacity onPress={openDrawer} style={styles.menuButton}>
+          <Ionicons name="menu" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
         <Text style={[styles.heading, { color: colors.textPrimary }]}>笔记</Text>
         <TouchableOpacity onPress={handleCreate} style={styles.addButton}>
@@ -184,12 +198,13 @@ const styles = StyleSheet.create({
     height: 56,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: 1,
   },
-  backButton: { padding: 4, marginRight: 8 },
-  heading: { flex: 1, fontSize: 17, fontWeight: '600' },
-  addButton: { padding: 4 },
+  menuButton: { padding: 8, minWidth: 44 },
+  heading: { fontSize: 17, fontWeight: '600' },
+  addButton: { padding: 8, minWidth: 44, alignItems: 'flex-end' },
   searchInput: {
     marginHorizontal: 16,
     marginTop: 12,

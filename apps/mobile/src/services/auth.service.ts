@@ -19,8 +19,7 @@ export class AuthService extends Service {
 
   constructor() {
     super();
-    this.loadTokens();
-    this.loadServerUrl();
+    this.init();
   }
 
   get apiService() {
@@ -28,14 +27,22 @@ export class AuthService extends Service {
   }
 
   get serverUrlWithProtocol(): string {
-    return this.serverUrl;
+    return this.serverUrl.trim().replace(/\/+$/, '');
+  }
+
+  private async init() {
+    try {
+      await Promise.all([this.loadTokens(), this.loadServerUrl()]);
+    } finally {
+      this.isLoading = false;
+    }
   }
 
   private async loadServerUrl() {
     try {
       const stored = await AsyncStorage.getItem(SERVER_URL_KEY);
       if (stored) {
-        this.serverUrl = stored;
+        this.serverUrl = stored.trim().replace(/\/+$/, '');
       }
     } catch {
       // Use default
@@ -43,8 +50,9 @@ export class AuthService extends Service {
   }
 
   async saveServerUrl(url: string): Promise<void> {
-    this.serverUrl = url;
-    await AsyncStorage.setItem(SERVER_URL_KEY, url);
+    const normalized = url.trim().replace(/\/+$/, '');
+    this.serverUrl = normalized;
+    await AsyncStorage.setItem(SERVER_URL_KEY, normalized);
   }
 
   async loadDeviceId(): Promise<string> {
@@ -82,8 +90,6 @@ export class AuthService extends Service {
       }
     } catch {
       await SecureStore.deleteItemAsync(TOKEN_KEY);
-    } finally {
-      this.isLoading = false;
     }
   }
 

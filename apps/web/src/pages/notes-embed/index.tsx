@@ -1,10 +1,19 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { observer, useService } from '@rabjs/react';
 import { EmbedAuthService } from './embed-auth.service';
 import { NoteService } from '../../services/note.service';
 import { NoteSearchService } from '../../services/note-search.service';
+import { useTheme } from '../../theme/theme-provider';
 import NoteEditor from '../notes/components/note-editor';
+
+interface ReactNativeWebViewBridge {
+  postMessage: (message: string) => void;
+}
+
+function getNativeBridge(): ReactNativeWebViewBridge | undefined {
+  return (window as Window & { ReactNativeWebView?: ReactNativeWebViewBridge }).ReactNativeWebView;
+}
 
 function numberOrNull(value: string | null): number | null {
   if (value == null || value === '') return null;
@@ -18,10 +27,15 @@ function NoteEmbedPage() {
   const embedAuthService = useService(EmbedAuthService);
   const noteService = useService(NoteService);
   const noteSearch = useService(NoteSearchService);
+  const { setMode } = useTheme();
 
-  // Auth init — runs once on mount; token params are static for this WebView's lifetime
+  // Sync theme & auth init — runs once on mount; token params are static for this WebView's lifetime
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
+    const themeParam = searchParams.get('theme');
+    if (themeParam === 'light' || themeParam === 'dark') {
+      setMode(themeParam);
+    }
     const accessToken = searchParams.get('access_token') ?? '';
     const userId = searchParams.get('user_id') ?? '';
     const userName = decodeURIComponent(searchParams.get('user_name') ?? 'Mobile User');
@@ -33,6 +47,7 @@ function NoteEmbedPage() {
   // Load note when id is available and auth is ready
   useEffect(() => {
     if (!id || !embedAuthService.ready) return;
+    getNativeBridge()?.postMessage(JSON.stringify({ type: 'ready' }));
     const q = (searchParams.get('q') ?? '').trim();
     if (q) {
       noteSearch.arm(
@@ -44,6 +59,15 @@ function NoteEmbedPage() {
     }
     noteService.loadNote(id);
   }, [id, embedAuthService.ready]);
+
+  const handleBack = useCallback(() => {
+    const bridge = getNativeBridge();
+    if (bridge) {
+      bridge.postMessage(JSON.stringify({ type: 'back' }));
+    } else {
+      window.history.back();
+    }
+  }, []);
 
   if (!embedAuthService.ready) {
     return (
@@ -60,7 +84,7 @@ function NoteEmbedPage() {
 
   return (
     <div className="flex h-screen flex-col" style={{ background: 'var(--bg-primary)' }}>
-      <NoteEditor />
+      <NoteEditor onBack={handleBack} />
     </div>
   );
 }
