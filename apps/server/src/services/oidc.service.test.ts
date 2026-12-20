@@ -4,6 +4,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import type { Request, Response } from 'express';
 import { OidcProvisionError, OidcService, OIDC_COOKIE } from './oidc.service.js';
 import { AuthService } from './auth.service.js';
+import { codeChallengeS256 } from '../utils/oidc-logic.js';
 import { oidcIdentities, users, type OidcIdentityRow, type UserRow } from '../db/schema.js';
 import type { DbService } from './db.service.js';
 import type { S3Service } from './s3.service.js';
@@ -612,5 +613,106 @@ describe('OidcService & AuthService registration sync', () => {
 
     assert.ok(deletedUrl);
     assert.equal(store.users.length, 0);
+  });
+
+  it('completes native mobile PKCE OIDC flow via zensend:// deep link and enforces verifier', async () => {
+    enableOidc(false);
+    const mobileState = 'mobile_state_1234567890123456789012';
+    const mobileVerifier = 'mobile_verifier_abcdefghijklmnopqrstuvwxyz_0123456789';
+    const mobileChallenge = codeChallengeS256(mobileVerifier);
+
+    await mockIdpFlow({ sub: 'kc-sub-mobile', email: 'Mobile@Example.com', name: 'Mob' }, 'n');
+    const { res: startRes, cookies } = makeMockRes();
+    const startUrl = new URL(
+      await oidcService.beginLogin({ ip: '127.0.0.1' } as Request, startRes, undefined, {
+        client: 'mobile',
+        state: mobileState,
+        challenge: mobileChallenge,
+      })
+    );
+    const state = startUrl.searchParams.get('state')!;
+    const nonce = startUrl.searchParams.get('nonce')!;
+    await mockIdpFlow({ sub: 'kc-sub-mobile', email: 'Mobile@Example.com', name: 'Mob' }, nonce);
+
+    const { res: cbRes } = makeMockRes();
+    const redirect = await oidcService.completeCallback(
+      {
+        ip: '127.0.0.1',
+        cookies: { [OIDC_COOKIE]: cookies[OIDC_COOKIE] },
+        query: { state, code: 'auth-code-mobile' },
+      } as unknown as Request,
+      cbRes
+    );
+
+    assert.ok(redirect.startsWith('zensend://auth/callback?'));
+    const params = new URLSearchParams(redirect.split('?')[1]);
+    assert.equal(params.get('state'), mobileState);
+    const loginCode = params.get('code');
+    assert.ok(loginCode);
+
+    // Valid verifier succeeds
+    const userId = oidcService.consumeLoginCode(loginCode!, mobileVerifier);
+    assert.equal(userId, store.users[0].id);
+    assert.equal(store.users[0].email, 'mobile@example.com');
+
+    // Second run: missing or wrong verifier is rejected and code is consumed
+    const { res: startRes2, cookies: cookies2 } = makeMockRes();
+    const startUrl2 = new URL(
+      await oidcService.beginLogin({ ip: '127.0.0.1' } as Request, startRes2, undefined, {
+        client: 'mobile',
+        state: mobileState,
+        challenge: mobileChallenge,
+      })
+    );
+    await mockIdpFlow(
+      { sub: 'kc-sub-mobile', email: 'Mobile@Example.com' },
+      startUrl2.searchParams.get('nonce')!
+    );
+    const { res: cbRes2 } = makeMockRes();
+    const redirect2 = await oidcService.completeCallback(
+      {
+        ip: '127.0.0.1',
+        cookies: { [OIDC_COOKIE]: cookies2[OIDC_COOKIE] },
+        query: { state: startUrl2.searchParams.get('state')!, code: 'auth-code-mobile-2' },
+      } as unknown as Request,
+      cbRes2
+    );
+    const loginCode2 = new URLSearchParams(redirect2.split('?')[1]).get('code')!;
+    assert.equal(
+      oidcService.consumeLoginCode(
+        loginCode2,
+        'wrong_verifier_abcdefghijklmnopqrstuvwxyz_0123456789'
+      ),
+      null
+    );
+    // Replay even with correct verifier fails because code was already consumed
+    assert.equal(oidcService.consumeLoginCode(loginCode2, mobileVerifier), null);
+  });
+
+  it('redirects native mobile OIDC errors back to zensend://auth/callback', async () => {
+    enableOidc(false);
+    const mobileState = 'mobile_err_state_123456789012345678';
+    const mobileChallenge = codeChallengeS256(
+      'mobile_verifier_abcdefghijklmnopqrstuvwxyz_0123456789'
+    );
+    await mockIdpFlow({ sub: 'kc-sub-err', email: 'err@example.com' }, 'n');
+    const { res: startRes, cookies } = makeMockRes();
+    await oidcService.beginLogin({ ip: '127.0.0.1' } as Request, startRes, undefined, {
+      client: 'mobile',
+      state: mobileState,
+      challenge: mobileChallenge,
+    });
+
+    const { res: cbRes } = makeMockRes();
+    const redirect = await oidcService.completeCallback(
+      {
+        ip: '127.0.0.1',
+        cookies: { [OIDC_COOKIE]: cookies[OIDC_COOKIE] },
+        query: { error: 'access_denied' },
+      } as unknown as Request,
+      cbRes
+    );
+
+    assert.equal(redirect, `zensend://auth/callback?state=${mobileState}&error=OIDC_DENIED`);
   });
 });

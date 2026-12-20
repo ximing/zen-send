@@ -18,6 +18,7 @@ import { logger } from '@zen-send/logger';
 import { AuthService } from '../services/auth.service.js';
 import { OidcProvisionError, OidcService } from '../services/oidc.service.js';
 import { OidcExchangeDto } from '../validators/auth.validator.js';
+import { parseNativeOidcParams } from '../utils/oidc-logic.js';
 import { ResponseUtil } from '../utils/response.js';
 import type { TokenPayload } from '../utils/jwt.js';
 
@@ -37,17 +38,32 @@ export class OidcController {
   @Get('/start')
   async start(
     @QueryParam('return') returnTo: string | undefined,
+    @QueryParam('client') client: string | undefined,
+    @QueryParam('state') state: string | undefined,
+    @QueryParam('challenge') challenge: string | undefined,
     @Req() req: Request,
     @Res() res: Response
   ) {
+    const parsedNative = parseNativeOidcParams({ client, state, challenge });
+    if (parsedNative === 'invalid') {
+      res.redirect(this.oidcService.failureLocation('login', 'OIDC_STATE'));
+      return res;
+    }
     try {
-      const location = await this.oidcService.beginLogin(req, res, returnTo);
+      const location = await this.oidcService.beginLogin(
+        req,
+        res,
+        returnTo,
+        parsedNative ?? undefined
+      );
       res.redirect(location);
       return res;
     } catch (error) {
       logger.error({ err: error }, 'OIDC start failed');
       this.oidcService.clearOidcCookie(res);
-      res.redirect(this.oidcService.failureLocation('login', 'OIDC_UNAVAILABLE'));
+      res.redirect(
+        this.oidcService.failureLocation('login', 'OIDC_UNAVAILABLE', parsedNative ?? undefined)
+      );
       return res;
     }
   }
@@ -69,7 +85,7 @@ export class OidcController {
   @Post('/exchange')
   @HttpCode(200)
   async exchange(@Body() dto: OidcExchangeDto) {
-    const userId = this.oidcService.consumeLoginCode(dto.code);
+    const userId = this.oidcService.consumeLoginCode(dto.code, dto.verifier);
     if (!userId) {
       throw new HttpError(401, 'OIDC login code expired or invalid');
     }

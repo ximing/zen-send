@@ -32,6 +32,7 @@ function RootLayoutInner() {
       <StatusBar style={themeService.isDark ? 'light' : 'dark'} />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(auth)/login" />
+        <Stack.Screen name="auth/callback" />
         <Stack.Screen name="(main)" />
       </Stack>
       <ToastInner />

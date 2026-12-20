@@ -1,14 +1,33 @@
 import { Service } from '@rabjs/react';
 import * as SecureStore from 'expo-secure-store';
+import * as WebBrowser from 'expo-web-browser';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { LoginRequest, RegisterRequest } from '@zen-send/dto';
+import type {
+  LoginRequest,
+  OidcAccountResponse,
+  OidcStatusResponse,
+  RegisterRequest,
+} from '@zen-send/dto';
 import type { AuthTokens } from '@zen-send/shared';
 import { ApiService } from './api.service';
+import {
+  MOBILE_OIDC_REDIRECT_URI,
+  createPkcePair,
+  oidcErrorText,
+  parseOidcCallbackUrl,
+} from '../lib/oidc';
 
 const TOKEN_KEY = 'zen_send_tokens';
 const SERVER_URL_KEY = 'zen_send_server_url';
 const DEVICE_ID_KEY = 'zen_send_device_id';
-const DEFAULT_SERVER_URL = 'http://localhost:3110';
+const DEFAULT_SERVER_URL = 'https://zs.aimo.plus';
+
+export class OidcCancelledError extends Error {
+  constructor() {
+    super('已取消统一账号登录');
+    this.name = 'OidcCancelledError';
+  }
+}
 
 export class AuthService extends Service {
   accessToken: string | null = null;
@@ -30,6 +49,10 @@ export class AuthService extends Service {
     return this.serverUrl.trim().replace(/\/+$/, '');
   }
 
+  private normalizeUrl(url: string): string {
+    return url.trim().replace(/\/+$/, '');
+  }
+
   private async init() {
     try {
       await Promise.all([this.loadTokens(), this.loadServerUrl()]);
@@ -42,7 +65,7 @@ export class AuthService extends Service {
     try {
       const stored = await AsyncStorage.getItem(SERVER_URL_KEY);
       if (stored) {
-        this.serverUrl = stored.trim().replace(/\/+$/, '');
+        this.serverUrl = this.normalizeUrl(stored);
       }
     } catch {
       // Use default
@@ -50,7 +73,7 @@ export class AuthService extends Service {
   }
 
   async saveServerUrl(url: string): Promise<void> {
-    const normalized = url.trim().replace(/\/+$/, '');
+    const normalized = this.normalizeUrl(url);
     this.serverUrl = normalized;
     await AsyncStorage.setItem(SERVER_URL_KEY, normalized);
   }
@@ -80,13 +103,11 @@ export class AuthService extends Service {
   private async loadTokens() {
     try {
       const stored = await SecureStore.getItemAsync(TOKEN_KEY);
-      console.log('[Auth] Stored tokens:', stored ? JSON.parse(stored) : null);
       if (stored) {
         const tokens: AuthTokens = JSON.parse(stored);
         this.accessToken = tokens.accessToken;
         this.refreshToken = tokens.refreshToken;
         this.user = tokens.user;
-        console.log('[Auth] Loaded user:', this.user);
       }
     } catch {
       await SecureStore.deleteItemAsync(TOKEN_KEY);
@@ -105,9 +126,89 @@ export class AuthService extends Service {
     await this.saveTokens(tokens);
   }
 
+  async getOidcStatus(serverUrl?: string): Promise<OidcStatusResponse> {
+    const base = this.normalizeUrl(serverUrl ?? this.serverUrl);
+    if (!base.startsWith('http://') && !base.startsWith('https://')) {
+      return { enabled: false };
+    }
+    try {
+      const response = await fetch(`${base}/api/auth/oidc/status`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) return { enabled: false };
+      const data = (await response.json()) as { enabled?: boolean };
+      return { enabled: Boolean(data.enabled) };
+    } catch {
+      return { enabled: false };
+    }
+  }
+
+  async getOidcAccount(): Promise<OidcAccountResponse | null> {
+    if (!this.accessToken) return null;
+    try {
+      return await this.apiService.get<OidcAccountResponse>('/api/auth/oidc/account');
+    } catch {
+      return null;
+    }
+  }
+
+  async loginWithOidc(serverUrl: string): Promise<void> {
+    const base = this.normalizeUrl(serverUrl);
+    if (!base.startsWith('http://') && !base.startsWith('https://')) {
+      throw new Error('请输入有效的服务器地址');
+    }
+
+    const { state, verifier, challenge } = await createPkcePair();
+    const startUrl =
+      `${base}/api/auth/oidc/start?client=mobile` +
+      `&state=${encodeURIComponent(state)}` +
+      `&challenge=${encodeURIComponent(challenge)}`;
+
+    const result = await WebBrowser.openAuthSessionAsync(startUrl, MOBILE_OIDC_REDIRECT_URI);
+
+    if (result.type === 'cancel' || result.type === 'dismiss') {
+      throw new OidcCancelledError();
+    }
+    if (result.type !== 'success' || !result.url) {
+      throw new Error(oidcErrorText(null));
+    }
+
+    const parsed = parseOidcCallbackUrl(result.url);
+    if (!parsed.state || parsed.state !== state) {
+      throw new Error(oidcErrorText('OIDC_STATE'));
+    }
+    if (parsed.error) {
+      throw new Error(oidcErrorText(parsed.error));
+    }
+    if (!parsed.code) {
+      throw new Error(oidcErrorText('OIDC_STATE'));
+    }
+
+    const response = await fetch(`${base}/api/auth/oidc/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ code: parsed.code, verifier }),
+    });
+
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.message || err.error || oidcErrorText('OIDC_STATE'));
+    }
+
+    const payload = await response.json();
+    if (!payload.success || !payload.data) {
+      throw new Error(typeof payload.data === 'string' ? payload.data : oidcErrorText(null));
+    }
+
+    await this.saveServerUrl(base);
+    await this.saveTokens(payload.data);
+  }
+
   async login(request: LoginRequest, serverUrl: string): Promise<void> {
-    await this.saveServerUrl(serverUrl);
-    const response = await fetch(`${serverUrl}/api/auth/login`, {
+    const base = this.normalizeUrl(serverUrl);
+    await this.saveServerUrl(base);
+    const response = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
@@ -115,7 +216,7 @@ export class AuthService extends Service {
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({ error: 'Login failed' }));
-      throw new Error(error.error || `HTTP ${response.status}`);
+      throw new Error(error.message || error.error || `HTTP ${response.status}`);
     }
 
     const result = await response.json();
@@ -127,7 +228,7 @@ export class AuthService extends Service {
   }
 
   async register(request: RegisterRequest): Promise<void> {
-    const response = await fetch(`${this.serverUrl}/api/auth/register`, {
+    const response = await fetch(`${this.serverUrlWithProtocol}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
@@ -135,7 +236,7 @@ export class AuthService extends Service {
 
     if (!response.ok) {
       const error = await response.json().catch(() => ({ error: 'Registration failed' }));
-      throw new Error(error.error || `HTTP ${response.status}`);
+      throw new Error(error.message || error.error || `HTTP ${response.status}`);
     }
 
     const result = await response.json();
@@ -148,13 +249,14 @@ export class AuthService extends Service {
 
   async logout(): Promise<void> {
     try {
-      if (this.accessToken) {
-        await fetch(`${this.serverUrl}/api/auth/logout`, {
+      if (this.accessToken && this.refreshToken) {
+        await fetch(`${this.serverUrlWithProtocol}/api/auth/logout`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${this.accessToken}`,
           },
+          body: JSON.stringify({ refreshToken: this.refreshToken }),
         });
       }
     } finally {
@@ -169,7 +271,7 @@ export class AuthService extends Service {
     if (!this.refreshToken) {
       throw new Error('No refresh token');
     }
-    const response = await fetch(`${this.serverUrl}/api/auth/refresh`, {
+    const response = await fetch(`${this.serverUrlWithProtocol}/api/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken: this.refreshToken }),

@@ -11,6 +11,7 @@ import {
 import { observer, useService } from '@rabjs/react';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
+import type { OidcAccountResponse } from '@zen-send/dto';
 import { AuthService } from '../../src/services/auth.service';
 import { UserService } from '../../src/services/user.service';
 import { ThemeService } from '../../src/services/theme.service';
@@ -26,10 +27,15 @@ function SettingsPageInner() {
   const [nickname, setNickname] = useState(user?.nickname || user?.email?.split('@')[0] || '');
   const [isSavingNickname, setIsSavingNickname] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [oidcAccount, setOidcAccount] = useState<OidcAccountResponse | null>(null);
 
   useEffect(() => {
     userService.getProfile().catch(console.error);
-  }, []);
+    authService
+      .getOidcAccount()
+      .then((account) => setOidcAccount(account))
+      .catch(() => setOidcAccount(null));
+  }, [authService, userService]);
 
   const handleSaveNickname = async () => {
     setIsSavingNickname(true);
@@ -160,6 +166,20 @@ function SettingsPageInner() {
             </Text>
           </View>
         </View>
+
+        {/* Unified Account Status */}
+        {oidcAccount?.enabled && (
+          <View style={styles.fieldSection}>
+            <Text style={[styles.fieldLabel, { color: colors.textSecondary }]}>统一账号</Text>
+            <View style={[styles.readOnlyField, { backgroundColor: colors.bgElevated }]}>
+              <Text style={[styles.readOnlyText, { color: colors.textPrimary }]}>
+                {oidcAccount.linked
+                  ? '已绑定统一账号'
+                  : '未绑定（退出后使用同邮箱统一账号登录即可自动关联）'}
+              </Text>
+            </View>
+          </View>
+        )}
       </View>
     </View>
   );

@@ -24,6 +24,45 @@ const ASYMMETRIC = [
 const REDACTED_QUERY = new Set(['code', 'state', 'session_state', 'login_code', 'oidc_code']);
 
 export const OIDC_CALLBACK_PATH = '/api/auth/oidc/callback';
+export const MOBILE_OIDC_CALLBACK_URI = 'zensend://auth/callback';
+
+export type NativeOidcRequest = {
+  client: 'mobile';
+  state: string;
+  challenge: string;
+};
+
+const NATIVE_STATE_RE = /^[A-Za-z0-9._~-]{22,128}$/;
+const NATIVE_CHALLENGE_RE = /^[A-Za-z0-9_-]{43,128}$/;
+
+export function parseNativeOidcParams(query: {
+  client?: unknown;
+  state?: unknown;
+  challenge?: unknown;
+}): NativeOidcRequest | null | 'invalid' {
+  const hasClient = typeof query.client === 'string' && query.client.length > 0;
+  const hasState = typeof query.state === 'string' && query.state.length > 0;
+  const hasChallenge = typeof query.challenge === 'string' && query.challenge.length > 0;
+  if (!hasClient && !hasState && !hasChallenge) return null;
+  if (query.client !== 'mobile') return 'invalid';
+  if (typeof query.state !== 'string' || !NATIVE_STATE_RE.test(query.state)) return 'invalid';
+  if (typeof query.challenge !== 'string' || !NATIVE_CHALLENGE_RE.test(query.challenge)) {
+    return 'invalid';
+  }
+  return {
+    client: 'mobile',
+    state: query.state,
+    challenge: query.challenge,
+  };
+}
+
+export function oidcMobileCallbackUrl(
+  state: string,
+  value: { code: string } | { error: OidcErrorCode }
+): string {
+  const params = new URLSearchParams({ state, ...value });
+  return `${MOBILE_OIDC_CALLBACK_URI}?${params.toString()}`;
+}
 
 export type OidcEnv = {
   NODE_ENV?: string | undefined;

@@ -27,6 +27,7 @@ import {
   isSyntheticEmail,
   keycloakCreatedUserId,
   keycloakPasswordCredential,
+  oidcMobileCallbackUrl,
   oidcWebHashUrl,
   realmOf,
   registrationNames,
@@ -37,6 +38,7 @@ import {
   stateMatches,
   syntheticEmail,
   verifyCookiePayload,
+  type NativeOidcRequest,
   type OidcConfig,
   type OidcEnv,
   type OidcErrorCode,
@@ -67,12 +69,14 @@ type Tx = {
   verifier: string;
   mode: 'login' | 'bind';
   bindUserId?: string;
+  native?: NativeOidcRequest;
   returnTo: string;
   iat: number;
 };
 
 type PendingLoginCode = {
   userId: string;
+  nativeChallenge?: string;
   expiresAt: number;
 };
 
@@ -206,7 +210,14 @@ export class OidcService {
     return resolveWebOrigin(this.getEnv()) || 'http://localhost:5274';
   }
 
-  failureLocation(mode: 'login' | 'bind', code?: OidcErrorCode): string {
+  failureLocation(
+    mode: 'login' | 'bind',
+    code?: OidcErrorCode,
+    native?: NativeOidcRequest
+  ): string {
+    if (native) {
+      return oidcMobileCallbackUrl(native.state, { error: code ?? 'OIDC_UNAVAILABLE' });
+    }
     const origin = this.getWebOriginFallback();
     if (!code) {
       return oidcWebHashUrl(origin, mode === 'bind' ? '/settings' : '/login');
@@ -251,6 +262,15 @@ export class OidcService {
       if (tx.mode !== 'login' && tx.mode !== 'bind') return null;
       if (!tx.state || !tx.nonce || !tx.verifier || typeof tx.iat !== 'number') return null;
       if (tx.mode === 'bind' && (!tx.bindUserId || typeof tx.bindUserId !== 'string')) return null;
+      if (tx.native !== undefined) {
+        if (
+          tx.native.client !== 'mobile' ||
+          typeof tx.native.state !== 'string' ||
+          typeof tx.native.challenge !== 'string'
+        ) {
+          return null;
+        }
+      }
       if (Date.now() / 1000 - tx.iat > COOKIE_TTL_SECONDS) return null;
       return tx;
     } catch {
@@ -277,7 +297,7 @@ export class OidcService {
     return true;
   }
 
-  private createLoginCode(userId: string): string {
+  private createLoginCode(userId: string, nativeChallenge?: string): string {
     const now = Date.now();
     for (const [code, entry] of this.pendingLoginCodes.entries()) {
       if (entry.expiresAt <= now) {
@@ -289,15 +309,23 @@ export class OidcService {
       if (oldest) this.pendingLoginCodes.delete(oldest);
     }
     const code = randomBytes(32).toString('base64url');
-    this.pendingLoginCodes.set(code, { userId, expiresAt: now + LOGIN_CODE_TTL_MS });
+    this.pendingLoginCodes.set(code, {
+      userId,
+      ...(nativeChallenge ? { nativeChallenge } : {}),
+      expiresAt: now + LOGIN_CODE_TTL_MS,
+    });
     return code;
   }
 
-  consumeLoginCode(code: string): string | null {
+  consumeLoginCode(code: string, verifier?: string): string | null {
     const entry = this.pendingLoginCodes.get(code);
     if (!entry) return null;
     this.pendingLoginCodes.delete(code);
     if (entry.expiresAt <= Date.now()) return null;
+    if (entry.nativeChallenge) {
+      if (typeof verifier !== 'string' || verifier.length < 43) return null;
+      if (!stateMatches(entry.nativeChallenge, codeChallengeS256(verifier))) return null;
+    }
     return entry.userId;
   }
 
@@ -446,11 +474,20 @@ export class OidcService {
     return url.toString();
   }
 
-  async beginLogin(req: Request, res: Response, returnRaw?: string): Promise<string> {
+  async beginLogin(
+    req: Request,
+    res: Response,
+    returnRaw?: string,
+    native?: NativeOidcRequest
+  ): Promise<string> {
     const cfg = this.enabledConfig();
-    if (!cfg) return oidcWebHashUrl(this.getWebOriginFallback(), '/login');
+    if (!cfg) {
+      return native
+        ? this.failureLocation('login', 'OIDC_UNAVAILABLE', native)
+        : oidcWebHashUrl(this.getWebOriginFallback(), '/login');
+    }
     if (!this.consumeRateLimit(req.ip)) {
-      return this.failureLocation('login', 'RATE_LIMITED');
+      return this.failureLocation('login', 'RATE_LIMITED', native);
     }
     let doc: Discovery;
     try {
@@ -467,13 +504,14 @@ export class OidcService {
         },
         'OIDC discovery failed'
       );
-      return this.failureLocation('login', 'OIDC_UNAVAILABLE');
+      return this.failureLocation('login', 'OIDC_UNAVAILABLE', native);
     }
     const tx: Tx = {
       state: randomBytes(32).toString('base64url'),
       nonce: randomBytes(32).toString('base64url'),
       verifier: randomBytes(32).toString('base64url'),
       mode: 'login',
+      ...(native ? { native } : {}),
       returnTo: sanitizeReturnTo(returnRaw, cfg.webOrigin) || '/',
       iat: Math.floor(Date.now() / 1000),
     };
@@ -687,14 +725,19 @@ export class OidcService {
     this.clearOidcCookie(res);
     const cfg = this.enabledConfig();
     const mode = tx?.mode ?? 'login';
-    if (!cfg) return oidcWebHashUrl(this.getWebOriginFallback(), '/login');
+    const native = tx?.native;
+    if (!cfg) {
+      return native
+        ? this.failureLocation('login', 'OIDC_UNAVAILABLE', native)
+        : oidcWebHashUrl(this.getWebOriginFallback(), '/login');
+    }
 
     const fail = (code: OidcErrorCode, extra: Record<string, unknown> = {}) => {
       logger.warn(
-        { oidcError: code, issuerHost: cfg.issuerHost, mode, ...extra },
+        { oidcError: code, issuerHost: cfg.issuerHost, mode, native: Boolean(native), ...extra },
         'OIDC callback failed'
       );
-      return this.failureLocation(mode, code);
+      return this.failureLocation(mode, code, native);
     };
 
     const query = req.query as { code?: unknown; state?: unknown; error?: unknown };
@@ -772,10 +815,19 @@ export class OidcService {
       );
     }
     logger.info(
-      { oidcError: null, mode, jit: logged.jit, issuerHost: cfg.issuerHost },
+      {
+        oidcError: null,
+        mode,
+        jit: logged.jit,
+        native: Boolean(native),
+        issuerHost: cfg.issuerHost,
+      },
       'OIDC login succeeded'
     );
-    const loginCode = this.createLoginCode(logged.user.id);
+    const loginCode = this.createLoginCode(logged.user.id, native?.challenge);
+    if (native) {
+      return oidcMobileCallbackUrl(native.state, { code: loginCode });
+    }
     return oidcWebHashUrl(cfg.webOrigin, '/login', {
       oidc_code: loginCode,
       return: tx.returnTo !== '/' ? tx.returnTo : undefined,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -10,15 +10,13 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { useService, observer } from '@rabjs/react';
-import { AuthService } from '../../src/services/auth.service';
+import { AuthService, OidcCancelledError } from '../../src/services/auth.service';
 import { ThemeService } from '../../src/services/theme.service';
 import QrScanner from '../../src/components/qr-scanner';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 
-type AuthStackParamList = {
-  login: undefined;
-};
+WebBrowser.maybeCompleteAuthSession();
 
 function LoginScreen() {
   const router = useRouter();
@@ -30,12 +28,31 @@ function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [isOidcLoading, setIsOidcLoading] = useState(false);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showQrScanner, setShowQrScanner] = useState(false);
 
+  useEffect(() => {
+    setServerUrl(authService.serverUrl);
+  }, [authService.serverUrl]);
+
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      void authService.getOidcStatus(serverUrl).then((res) => {
+        if (active) setOidcEnabled(res.enabled);
+      });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [authService, serverUrl]);
+
   const handleQrScan = async ({
     tokens,
-    serverUrl,
+    serverUrl: scannedServerUrl,
   }: {
     tokens: { accessToken: string; refreshToken: string; user: { id: string; email: string } };
     serverUrl: string;
@@ -44,9 +61,7 @@ function LoginScreen() {
     setIsLoading(true);
     setError(null);
     try {
-      // Save server URL first
-      await authService.saveServerUrl(serverUrl);
-      // Set tokens directly from QR data
+      await authService.saveServerUrl(scannedServerUrl);
       await authService.setTokens(tokens);
       router.replace('/(main)');
     } catch (err) {
@@ -74,6 +89,23 @@ function LoginScreen() {
       setIsLoading(false);
     }
   };
+
+  const handleOidcLogin = async () => {
+    setIsOidcLoading(true);
+    setError(null);
+    try {
+      await authService.loginWithOidc(serverUrl);
+      router.replace('/(main)');
+    } catch (err) {
+      if (!(err instanceof OidcCancelledError)) {
+        setError(err instanceof Error ? err.message : '统一账号登录失败');
+      }
+    } finally {
+      setIsOidcLoading(false);
+    }
+  };
+
+  const busy = isLoading || isOidcLoading;
 
   return (
     <KeyboardAvoidingView
@@ -103,7 +135,7 @@ function LoginScreen() {
             ]}
             value={serverUrl}
             onChangeText={setServerUrl}
-            placeholder="http://localhost:3110"
+            placeholder="https://zs.aimo.plus"
             placeholderTextColor={colors.textMuted}
             autoCapitalize="none"
             autoCorrect={false}
@@ -149,10 +181,10 @@ function LoginScreen() {
             style={[
               styles.button,
               { backgroundColor: colors.accent },
-              isLoading && styles.buttonDisabled,
+              busy && styles.buttonDisabled,
             ]}
             onPress={handleLogin}
-            disabled={isLoading}
+            disabled={busy}
           >
             {isLoading ? (
               <ActivityIndicator color={colors.bgSurface} />
@@ -161,7 +193,39 @@ function LoginScreen() {
             )}
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.qrButton} onPress={() => setShowQrScanner(true)}>
+          {oidcEnabled && (
+            <View style={[styles.oidcSection, { borderTopColor: colors.borderSubtle }]}>
+              <TouchableOpacity
+                style={[
+                  styles.oidcButton,
+                  {
+                    backgroundColor: colors.bgSurface,
+                    borderColor: colors.borderDefault,
+                  },
+                  busy && styles.buttonDisabled,
+                ]}
+                onPress={handleOidcLogin}
+                disabled={busy}
+              >
+                {isOidcLoading ? (
+                  <ActivityIndicator color={colors.textPrimary} />
+                ) : (
+                  <Text style={[styles.oidcButtonText, { color: colors.textPrimary }]}>
+                    使用统一账号登录
+                  </Text>
+                )}
+              </TouchableOpacity>
+              <Text style={[styles.oidcHint, { color: colors.textMuted }]}>
+                通过系统浏览器登录，同邮箱账号将自动关联
+              </Text>
+            </View>
+          )}
+
+          <TouchableOpacity
+            style={styles.qrButton}
+            onPress={() => setShowQrScanner(true)}
+            disabled={busy}
+          >
             <Text style={[styles.qrButtonText, { color: colors.accent }]}>SCAN QR CODE</Text>
           </TouchableOpacity>
         </View>
@@ -235,11 +299,32 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '500',
   },
+  oidcSection: {
+    marginTop: 14,
+    paddingTop: 14,
+    borderTopWidth: 1,
+  },
+  oidcButton: {
+    height: 48,
+    borderRadius: 8,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  oidcButtonText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  oidcHint: {
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 8,
+  },
   qrButton: {
     height: 48,
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 16,
+    marginTop: 12,
   },
   qrButtonText: {
     fontSize: 14,

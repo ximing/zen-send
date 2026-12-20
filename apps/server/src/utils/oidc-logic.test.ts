@@ -7,7 +7,9 @@ import {
   isSyntheticEmail,
   keycloakCreatedUserId,
   keycloakPasswordCredential,
+  oidcMobileCallbackUrl,
   oidcWebHashUrl,
+  parseNativeOidcParams,
   redactOidcUrl,
   resolveOidcConfig,
   sanitizeReturnTo,
@@ -226,5 +228,30 @@ describe('oidc-logic', () => {
     assert.equal(isMySqlUniqueViolation({ code: 'ER_DUP_ENTRY' }), true);
     assert.equal(isMySqlUniqueViolation({ cause: { errno: 1062 } }), true);
     assert.equal(isMySqlUniqueViolation({ code: 'OTHER' }), false);
+  });
+
+  it('validates native mobile OIDC params and builds mobile callback URLs', () => {
+    assert.equal(parseNativeOidcParams({}), null);
+    const state = 'a'.repeat(32);
+    const challenge = 'b'.repeat(43);
+    assert.deepEqual(parseNativeOidcParams({ client: 'mobile', state, challenge }), {
+      client: 'mobile',
+      state,
+      challenge,
+    });
+    assert.equal(parseNativeOidcParams({ client: 'desktop', state, challenge }), 'invalid');
+    assert.equal(parseNativeOidcParams({ client: 'mobile', state: 'short', challenge }), 'invalid');
+    assert.equal(
+      parseNativeOidcParams({ client: 'mobile', state, challenge: 'too-short' }),
+      'invalid'
+    );
+    assert.equal(
+      oidcMobileCallbackUrl(state, { code: 'c1' }),
+      `zensend://auth/callback?state=${state}&code=c1`
+    );
+    assert.equal(
+      oidcMobileCallbackUrl(state, { error: 'OIDC_DENIED' }),
+      `zensend://auth/callback?state=${state}&error=OIDC_DENIED`
+    );
   });
 });

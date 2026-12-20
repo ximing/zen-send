@@ -1,4 +1,4 @@
-import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import type {
   RegisterRequest,
   LoginRequest,
@@ -33,4 +33,9 @@ export class OidcExchangeDto implements OidcExchangeRequest {
   @MinLength(1)
   @MaxLength(256)
   code!: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9._~-]{43,128}$/)
+  verifier?: string;
 }

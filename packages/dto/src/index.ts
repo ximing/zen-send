@@ -26,6 +26,8 @@ export interface OidcAccountResponse {
 
 export interface OidcExchangeRequest {
   code: string;
+  /** PKCE verifier required when exchanging a native mobile login code. */
+  verifier?: string;
 }
 
 export interface OidcBindStartResponse {
