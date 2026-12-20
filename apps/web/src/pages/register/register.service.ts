@@ -1,5 +1,6 @@
 import { Service } from '@rabjs/react';
 import { AuthService } from '../../services/auth.service';
+import { getApiBaseUrl } from '../../lib/env';
 
 export class RegisterService extends Service {
   email = '';
@@ -7,6 +8,7 @@ export class RegisterService extends Service {
   confirmPassword = '';
   isLoading = false;
   error: string | null = null;
+  oidcEnabled = false;
 
   get authService() {
     return this.resolve(AuthService);
@@ -15,6 +17,20 @@ export class RegisterService extends Service {
   private isValidEmail(email: string): boolean {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     return emailRegex.test(email);
+  }
+
+  async loadOidc(): Promise<void> {
+    try {
+      const status = await this.authService.getOidcStatus();
+      this.oidcEnabled = status.enabled;
+    } catch {
+      this.oidcEnabled = false;
+    }
+  }
+
+  startOidc(): void {
+    const baseUrl = getApiBaseUrl();
+    window.location.assign(`${baseUrl}/api/auth/oidc/start?return=${encodeURIComponent('/')}`);
   }
 
   async register(): Promise<boolean> {

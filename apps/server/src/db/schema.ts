@@ -5,6 +5,7 @@ import {
   bigint,
   text,
   tinyint,
+  uniqueIndex,
   customType,
 } from 'drizzle-orm/mysql-core';
 
@@ -17,12 +18,32 @@ const mediumblob = customType<{ data: Buffer; driverData: Buffer }>({
 export const users = mysqlTable('users', {
   id: varchar('id', { length: 24 }).primaryKey(),
   email: varchar('email', { length: 255 }).notNull().unique(),
-  passwordHash: varchar('passwordHash', { length: 255 }).notNull(),
+  /** NULL means this account was created via unified login and has no local password. */
+  passwordHash: varchar('passwordHash', { length: 255 }),
   avatarKey: varchar('avatarKey', { length: 500 }),
   nickname: varchar('nickname', { length: 50 }),
   createdAt: int('createdAt').notNull(),
   updatedAt: int('updatedAt').notNull(),
 });
+
+export const oidcIdentities = mysqlTable(
+  'oidc_identities',
+  {
+    id: varchar('id', { length: 36 }).primaryKey(),
+    userId: varchar('userId', { length: 24 }).notNull(),
+    issuer: varchar('issuer', { length: 191 }).notNull(),
+    sub: varchar('sub', { length: 191 }).notNull(),
+    createdAt: int('createdAt').notNull(),
+    updatedAt: int('updatedAt').notNull(),
+  },
+  (table) => [
+    uniqueIndex('oidc_identities_issuer_sub_uidx').on(table.issuer, table.sub),
+    uniqueIndex('oidc_identities_user_issuer_uidx').on(table.userId, table.issuer),
+  ]
+);
+
+export type UserRow = typeof users.$inferSelect;
+export type OidcIdentityRow = typeof oidcIdentities.$inferSelect;
 
 export const devices = mysqlTable('devices', {
   id: varchar('id', { length: 24 }).primaryKey(),

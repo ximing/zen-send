@@ -26,6 +26,7 @@ export class ApiService extends Service {
     const authHeaders = this.authService.getAuthHeaders();
     const response = await fetch(url, {
       ...options,
+      credentials: 'same-origin',
       cache: 'no-store',
       headers: {
         'Content-Type': 'application/json',

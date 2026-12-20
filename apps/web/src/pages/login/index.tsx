@@ -1,11 +1,41 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { observer, useService, bindServices } from '@rabjs/react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { LoginService } from './login.service';
+import { sanitizeClientReturnTo } from '../../lib/oidc-error-text';
 
 const LoginContent = observer(() => {
   const service = useService(LoginService);
   const navigate = useNavigate();
+  const location = useLocation();
+  const handledCodeRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    void service.loadOidc();
+  }, [service]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const oidcCode = params.get('oidc_code');
+    const oidcError = params.get('oidc_error');
+    const returnTo = sanitizeClientReturnTo(params.get('return'));
+
+    if (oidcCode && handledCodeRef.current !== oidcCode) {
+      handledCodeRef.current = oidcCode;
+      navigate('/login', { replace: true });
+      void service.completeOidcLogin(oidcCode).then((ok) => {
+        if (ok) {
+          navigate(returnTo, { replace: true });
+        }
+      });
+      return;
+    }
+
+    if (oidcError) {
+      service.noteOidcError(oidcError);
+      navigate('/login', { replace: true });
+    }
+  }, [location.search, navigate, service]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,7 +54,7 @@ const LoginContent = observer(() => {
         <p className="text-sm text-center text-[var(--text-secondary)] mb-8">Sign in to continue</p>
 
         {service.error && (
-          <div className="p-3 rounded-lg bg-[var(--accent-soft)] mb-4">
+          <div className="p-3 rounded-lg bg-[var(--accent-soft)] mb-4" role="alert">
             <p className="text-xs text-center text-[var(--accent)]">{service.error}</p>
           </div>
         )}
@@ -64,7 +94,7 @@ const LoginContent = observer(() => {
 
           <button
             type="submit"
-            disabled={service.isLoading}
+            disabled={service.isLoading || service.isExchangingOidc}
             className="w-full h-12 bg-[var(--accent)] text-white
                        rounded-lg font-medium text-sm
                        hover:opacity-90 transition-opacity
@@ -73,6 +103,34 @@ const LoginContent = observer(() => {
             {service.isLoading ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
+
+        {(service.oidcEnabled || service.oidcError) && (
+          <div className="mt-4 pt-4 border-t border-[var(--border-subtle)]">
+            {service.oidcError && (
+              <div className="p-3 rounded-lg bg-[var(--accent-soft)] mb-3" role="alert">
+                <p className="text-xs text-center text-[var(--accent)]">{service.oidcError}</p>
+              </div>
+            )}
+            {service.oidcEnabled && (
+              <>
+                <button
+                  type="button"
+                  disabled={service.isExchangingOidc}
+                  onClick={() => service.startOidc('/')}
+                  className="w-full h-12 bg-[var(--bg-surface)] border border-[var(--border-subtle)]
+                             text-[var(--text-primary)] rounded-lg font-medium text-sm
+                             hover:bg-[var(--bg-elevated)] transition-colors
+                             disabled:opacity-70 disabled:cursor-not-allowed"
+                >
+                  {service.isExchangingOidc ? '正在完成统一账号登录...' : '使用统一账号登录'}
+                </button>
+                <p className="text-xs text-center text-[var(--text-muted)] mt-2">
+                  使用已开通的统一账号登录，同邮箱账号将自动关联
+                </p>
+              </>
+            )}
+          </div>
+        )}
 
         <button
           className="w-full h-12 flex items-center justify-center mt-4

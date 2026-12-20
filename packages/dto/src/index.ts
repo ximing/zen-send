@@ -13,6 +13,25 @@ export interface RefreshTokenRequest {
   refreshToken: string;
 }
 
+export interface OidcStatusResponse {
+  enabled: boolean;
+}
+
+export interface OidcAccountResponse {
+  enabled: boolean;
+  linked: boolean;
+  hasPassword: boolean;
+  emailSynthetic: boolean;
+}
+
+export interface OidcExchangeRequest {
+  code: string;
+}
+
+export interface OidcBindStartResponse {
+  authorizeUrl: string;
+}
+
 // Device DTOs
 export interface RegisterDeviceRequest {
   name: string;

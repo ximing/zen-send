@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import cookieParser from 'cookie-parser';
 import { createServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import { useExpressServer } from 'routing-controllers';
@@ -16,6 +17,7 @@ import { currentUserChecker } from './middlewares/auth.middleware.js';
 import { Action } from 'routing-controllers';
 import { DbService } from './services/db.service.js';
 import { S3Service } from './services/s3.service.js';
+import { OidcService } from './services/oidc.service.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -31,7 +33,12 @@ export async function createApp(): Promise<{ app: express.Application; io: Socke
   const s3Service = Container.get(S3Service);
   await s3Service.init();
 
+  // Log OIDC configuration status
+  Container.get(OidcService).logStartup();
+
   const app = express();
+  app.set('trust proxy', 1);
+  app.use(cookieParser());
 
   // Serve static files from public directory (web build artifacts)
   const publicPath = join(__dirname, '../public');

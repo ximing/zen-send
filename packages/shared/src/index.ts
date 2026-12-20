@@ -112,7 +112,15 @@ export interface DownloadUrlResponse {
 }
 
 // Re-export DTOs from @zen-send/dto for backwards compatibility
-export type { RegisterRequest, LoginRequest, RefreshTokenRequest } from '@zen-send/dto';
+export type {
+  RegisterRequest,
+  LoginRequest,
+  RefreshTokenRequest,
+  OidcStatusResponse,
+  OidcAccountResponse,
+  OidcExchangeRequest,
+  OidcBindStartResponse,
+} from '@zen-send/dto';
 export type { RegisterDeviceRequest } from '@zen-send/dto';
 export type { InitTransferRequest, UploadChunkRequest } from '@zen-send/dto';
 

@@ -1,7 +1,14 @@
 // Stub service - will be replaced in Task 3
 import { Service } from '@rabjs/react';
 import { ApiService } from './api.service';
-import type { LoginRequest, RegisterRequest } from '@zen-send/dto';
+import { getApiBaseUrl } from '../lib/env';
+import type {
+  LoginRequest,
+  RegisterRequest,
+  OidcAccountResponse,
+  OidcBindStartResponse,
+  OidcStatusResponse,
+} from '@zen-send/dto';
 import type { AuthTokens } from '@zen-send/shared';
 
 const TOKEN_KEY = 'zen_send_tokens';
@@ -55,9 +62,38 @@ export class AuthService extends Service {
     this.saveTokens(tokens);
   }
 
+  async getOidcStatus(): Promise<OidcStatusResponse> {
+    const baseUrl = getApiBaseUrl();
+    const response = await fetch(`${baseUrl}/api/auth/oidc/status`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    if (!response.ok) {
+      return { enabled: false };
+    }
+    const data = (await response.json()) as { enabled?: boolean };
+    return { enabled: Boolean(data.enabled) };
+  }
+
+  async exchangeOidcCode(code: string): Promise<void> {
+    const tokens = await this.apiService.post<AuthTokens>('/api/auth/oidc/exchange', { code });
+    this.saveTokens(tokens);
+  }
+
+  async getOidcAccount(): Promise<OidcAccountResponse> {
+    return this.apiService.get<OidcAccountResponse>('/api/auth/oidc/account');
+  }
+
+  async startOidcBind(): Promise<string> {
+    const result = await this.apiService.post<OidcBindStartResponse>('/api/auth/oidc/bind/start');
+    return result.authorizeUrl;
+  }
+
   async logout(): Promise<void> {
     try {
-      await this.apiService.post('/api/auth/logout');
+      if (this.refreshToken) {
+        await this.apiService.post('/api/auth/logout', { refreshToken: this.refreshToken });
+      }
     } finally {
       localStorage.removeItem(TOKEN_KEY);
       this.accessToken = null;

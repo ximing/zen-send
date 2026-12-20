@@ -2,6 +2,7 @@
 import { JsonController, Post, Body, HttpCode, HttpError } from 'routing-controllers';
 import { Service } from 'typedi';
 import { AuthService, AuthError } from '../services/auth.service.js';
+import { OidcProvisionError } from '../services/oidc.service.js';
 import { RegisterDto, LoginDto, RefreshTokenDto } from '../validators/auth.validator.js';
 import { ResponseUtil } from '../utils/response.js';
 
@@ -17,8 +18,11 @@ export class AuthController {
       return ResponseUtil.created(tokens);
     } catch (error) {
       console.error('Register error:', error);
+      if (error instanceof OidcProvisionError) {
+        throw new HttpError(error.status, error.message);
+      }
       if (error instanceof AuthError && error.code === 'DUPLICATE_USER') {
-        throw new HttpError(409, 'Registration failed');
+        throw new HttpError(409, error.message || '该邮箱已注册');
       }
       throw new HttpError(400, 'Registration failed');
     }

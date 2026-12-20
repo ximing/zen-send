@@ -1,24 +1,65 @@
 import { useState, useRef, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { observer, useService } from '@rabjs/react';
 import { Camera } from 'lucide-react';
+import type { OidcAccountResponse } from '@zen-send/dto';
 import { AuthService } from '../../../services/auth.service';
 import { UserService } from '../../../services/user.service';
 import { ToastService } from '../../../components/toast/toast.service';
+import { oidcErrorText } from '../../../lib/oidc-error-text';
 
 function AccountSettingsInner() {
   const authService = useService(AuthService);
   const userService = useService(UserService);
   const toastService = useService(ToastService);
+  const location = useLocation();
+  const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const user = authService.user;
   const [nickname, setNickname] = useState(user?.nickname || user?.email?.split('@')[0] || '');
   const [isSavingNickname, setIsSavingNickname] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [oidcAccount, setOidcAccount] = useState<OidcAccountResponse | null>(null);
+  const [oidcError, setOidcError] = useState<string | null>(null);
+  const [isBindingOidc, setIsBindingOidc] = useState(false);
 
   useEffect(() => {
     userService.getProfile().catch(console.error);
-  }, []);
+    authService
+      .getOidcAccount()
+      .then((account) => setOidcAccount(account))
+      .catch(() => setOidcAccount(null));
+  }, [authService, userService]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const errorCode = params.get('oidc_error');
+    const bound = params.get('oidc_bound');
+    if (errorCode) {
+      setOidcError(oidcErrorText(errorCode));
+      navigate(location.pathname, { replace: true });
+    } else if (bound === '1') {
+      toastService.show('已绑定统一账号', 'success');
+      authService
+        .getOidcAccount()
+        .then((account) => setOidcAccount(account))
+        .catch(() => undefined);
+      navigate(location.pathname, { replace: true });
+    }
+  }, [authService, location.pathname, location.search, navigate, toastService]);
+
+  const handleBindOidc = async () => {
+    setIsBindingOidc(true);
+    setOidcError(null);
+    try {
+      const authorizeUrl = await authService.startOidcBind();
+      window.location.assign(authorizeUrl);
+    } catch (err) {
+      setOidcError(err instanceof Error ? err.message : '暂时无法连接统一账号服务，请稍后再试');
+      setIsBindingOidc(false);
+    }
+  };
 
   const handleSaveNickname = async () => {
     setIsSavingNickname(true);
@@ -130,7 +171,44 @@ function AccountSettingsInner() {
         <div className="px-3 py-2 rounded-lg bg-[var(--bg-elevated)] text-[var(--text-muted)] text-sm">
           {user?.email ?? ''}
         </div>
+        {oidcAccount?.emailSynthetic && (
+          <p className="text-xs text-[var(--text-muted)]">
+            统一账号没有提供邮箱，当前使用占位邮箱。
+          </p>
+        )}
       </div>
+
+      {/* Unified Account Section */}
+      {oidcAccount?.enabled && (
+        <div className="mt-6 space-y-2">
+          <label className="block text-sm font-medium text-[var(--text-secondary)]">统一账号</label>
+          {oidcError && (
+            <div className="p-3 rounded-lg bg-[var(--accent-soft)]" role="alert">
+              <p className="text-xs text-[var(--accent)]">{oidcError}</p>
+            </div>
+          )}
+          <div className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-subtle)]">
+            <span className="text-sm text-[var(--text-primary)]">
+              {oidcAccount.linked ? '已绑定统一账号' : '未绑定统一账号'}
+            </span>
+            {!oidcAccount.linked && (
+              <button
+                type="button"
+                onClick={handleBindOidc}
+                disabled={isBindingOidc}
+                className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-white text-xs font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
+              >
+                {isBindingOidc ? '跳转中...' : '绑定统一账号'}
+              </button>
+            )}
+          </div>
+          {!oidcAccount.hasPassword && (
+            <p className="text-xs text-[var(--text-muted)]">
+              此账号通过统一账号创建，未设置本地密码。
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }
