@@ -8,7 +8,6 @@ import {
   HttpError,
   JsonController,
   Post,
-  QueryParam,
   Req,
   Res,
 } from 'routing-controllers';
@@ -36,15 +35,15 @@ export class OidcController {
   }
 
   @Get('/start')
-  async start(
-    @QueryParam('return') returnTo: string | undefined,
-    @QueryParam('client') client: string | undefined,
-    @QueryParam('state') state: string | undefined,
-    @QueryParam('challenge') challenge: string | undefined,
-    @Req() req: Request,
-    @Res() res: Response
-  ) {
-    const parsedNative = parseNativeOidcParams({ client, state, challenge });
+  async start(@Req() req: Request, @Res() res: Response) {
+    const query = req.query as {
+      return?: unknown;
+      client?: unknown;
+      state?: unknown;
+      challenge?: unknown;
+    };
+    const returnTo = typeof query.return === 'string' ? query.return : undefined;
+    const parsedNative = parseNativeOidcParams(query);
     if (parsedNative === 'invalid') {
       res.redirect(this.oidcService.failureLocation('login', 'OIDC_STATE'));
       return res;
@@ -107,12 +106,9 @@ export class OidcController {
   @Post('/bind/start')
   @Authorized()
   @HttpCode(200)
-  async bindStart(
-    @CurrentUser() user: TokenPayload,
-    @QueryParam('return') returnTo: string | undefined,
-    @Req() req: Request,
-    @Res() res: Response
-  ) {
+  async bindStart(@CurrentUser() user: TokenPayload, @Req() req: Request, @Res() res: Response) {
+    const query = req.query as { return?: unknown };
+    const returnTo = typeof query.return === 'string' ? query.return : undefined;
     try {
       const result = await this.oidcService.beginBind(req, res, user.userId, returnTo);
       return res.json(ResponseUtil.success(result));
